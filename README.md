@@ -27,6 +27,12 @@ once per repository, declaring its projects, picking their checks and agents, an
 - **The hooks are the verifier.** After every build agent stops, a hook runs that project's format, lint, typecheck
   and related tests, and in red mode checks that the new tests fail *for the right reason*. The lead's own stops get
   the same check on the story branch. A block is fixed in the work, never in the gate.
+- **Reviewed at two levels.** Each task is reviewed before it merges: against its own spec first, then for quality.
+  The finished story gets a review trio. A verifier scores every finding from 0 to 100, and only findings at 80 or
+  more are fixed; the rest are listed in the PR. At merge, CI failures get up to two repair rounds (re-run a flake,
+  fix a real failure).
+- **Large stories become sub-issues.** A plan that spans several projects and waves is proposed as GitHub sub-issues
+  at G1, so others can follow or pick up one part.
 - **Evidence over claims.** Every build agent ends with an `sp-result` block (status, commits, files, tests, commands
   and exit codes). The lead accepts a phase only when that block, `git log` and the hook's verdict all agree.
 - **Failures don't stop the pipeline.** Two fix rounds, then a fresh debugging agent, then one re-plan. After that the

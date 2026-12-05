@@ -139,7 +139,9 @@ Log `intake`.
 0. Read `<primary clone>/CLAUDE.md` (and `AGENTS.md`, if there is one). In a user install Claude Code didn't load
    it, since you started outside the checkout. Its rules beat this file's defaults (merge method, commit format, doc
    conventions), and every agent you dispatch reads it from its worktree.
-1. Read the issue, its comments and timeline, the parent feature or epic, linked issues and PRs.
+1. Read the issue, its comments and timeline, the parent feature or epic, linked issues and PRs, and its sub-issues
+   (`gh api repos/<gh repo>/issues/<N>/sub_issues --jq '.[] | [.number, .state, .title] | @tsv'`). Sub-issues someone
+   already filed are the story's breakdown: plan to them, with each T naming the one it serves (`issue: #<m>`).
    - Find the target date, if the tracker has one (a project field on the issue, then on its parent).
    - Find who's waiting on what.
 2. **Duplicates and ownership:** search open and closed issues and open PRs. If someone else is assigned or has a PR
@@ -220,9 +222,24 @@ Mark each T as **local** or **outward**. Present as **one** approval request:
 - the rulings, one line each;
 - the escalations, each as a question with its positions and what it changes;
 - the pre-approvals: the intake GitHub writes, **pushing the story branch, opening and updating a draft PR into
-  `<base branch>`, and marking it ready for review once the build and review are done**, and **task-worktree cleanup per [waves.md](waves.md) §8**: (a) force-removing merged and recorded
+  `<base branch>`, and marking it ready for review once the build and review are done**; **re-running failed CI jobs
+  on the story branch** (within the CI repair limit at G3); any **sub-issues** the plan proposes (below), with their
+  exact text; and **task-worktree cleanup per [waves.md](waves.md) §8**: (a) force-removing merged and recorded
   task worktrees and their branches, and (b) plain `worktree remove` of an unmerged attempt after its `wip:` commit,
   branch kept.
+
+### Large stories: sub-issues
+
+When the plan has more than 6 Ts, or spans 3 or more waves across more than one project, and the issue has no
+sub-issues yet, propose them in the G1 batch. Make one per group of Ts a reviewer could check on its own (one
+project's share, or one deliverable), each with a title, a role-only body with its criteria, and `Part of #<N>`. They
+show progress on GitHub and let others follow or pick up one part. After approval, with the rest of the G1 batch:
+1. `gh issue create --repo <gh repo> --title "<title>" --body-file <file>`, and note the new number `<m>`.
+2. `gh api repos/<gh repo>/issues/<m> --jq .id`: the sub-issue API takes this numeric id, not the number.
+3. `gh api --method POST repos/<gh repo>/issues/<N>/sub_issues -F sub_issue_id=<id>`.
+
+Record `issue: #<m>` on each of its Ts. The PR closes each one (`Closes #<m>`, or `Refs #<m>` when `<base branch>`
+isn't the default branch). Post nothing on sub-issues during the build.
 
 Record each escalation answer as a `Ruling:` that cites the user and the date. Log `G1`. After G1, run every local T
 without asking.
@@ -256,7 +273,10 @@ The G1 approval is in the plan, so the resumed session doesn't ask again.
   report: wait for it with `await-verdict.sh` (waves.md §4). A block is the agent's work to fix. Fix the work, never
   the gate. If the gate itself is wrong (a false block), don't edit or bypass it: log it with the evidence, verify
   that task by hand, and raise it at the next gate.
-- **Integrate:** merge the accepted task branches into the story branch one at a time, in plan order, without
+- **Task review, two stages:** once a code T's last phase is accepted, `sp-reviewer` checks it against its own spec
+  first (every criterion met and proven, the interface as planned, nothing extra), then, only if that passes, for
+  quality. A spec gap, or a MUST-FIX at confidence 80 or more, is a fix round before the merge (waves.md §4).
+- **Integrate:** merge the reviewed task branches into the story branch one at a time, in plan order, without
   waiting for a task still in its failure policy (its dependents wait). Then check what the merges changed with
   `RUN -C <story> integrate <wave base>`: each touched project's full check (it takes every heavy slot), plus the
   docs gate for any `.md` change.
@@ -305,11 +325,20 @@ The G1 approval is in the plan, so the resumed session doesn't ask again.
      `file:line`. Not `/security-review`: it reviews the session cwd's branch, which isn't the story, and it may
      prompt.
 2. **Finding verifier:** a fresh `general-purpose` agent gets every finding, the story worktree and the criteria, and
-   applies `superpowers:receiving-code-review`. It marks each finding confirmed or rejected, with evidence
-   (`file:line`, command output).
-3. Confirmed must-fix and should-fix findings become Ts in a **review wave** (same red → green → refactor, same
+   applies `superpowers:receiving-code-review`. For each finding it returns confirmed or rejected, the evidence
+   (`file:line`, command output), and a **confidence** from 0 to 100 that the finding is real and worth fixing in this
+   story:
+   - 0: false, or a pre-existing issue the story didn't touch;
+   - 25: might be real, not verified;
+   - 50: real, but minor or rare in practice;
+   - 75: verified real, and it will be hit in practice;
+   - 100: certain; the evidence shows it directly.
+
+   Anything a formatter, linter, typechecker or the hooks would catch scores 0: the hooks already ran them.
+3. Confirmed MUST-FIX and SHOULD-FIX findings at **80 or more** become Ts in a **review wave** (same red → green → refactor, same
    waves.md). A finding traced to one ticked T reopens it (waves.md, "Reopen a ticked task"); any other finding
-   becomes a new T. Then re-review, scoped to the review wave's changes. Log `review`.
+   becomes a new T. Then re-review, scoped to the review wave's changes. Confirmed findings under 80 don't become
+   Ts: they go in the PR's Review section with their score, and the user can promote any at G3. Log `review`.
 4. **Compound** (unless `<knowledge dir>` is empty): invoke the `compound` skill with `--kb <kb> --story <N>
    --plan <story worktree>/PLAN.draft.md --base origin/<base branch> --checkout <story worktree>`. This is how the
    next story in this repo starts smarter: the traps, decisions and invalidations this one hit. When `<kb>` is in the
@@ -317,7 +346,8 @@ The G1 approval is in the plan, so the resumed session doesn't ask again.
    then `git -C <story worktree> commit -F <message file>`, message `docs(knowledge): <what>`), so they merge with
    the PR. A spinout draft it writes goes into the next G2 batch. Writing nothing is a fine outcome.
 5. Write the PR description with a **Checks** section (deterministic gate results, CI), a **Review** section
-   (findings, fixes, and rejected findings with the reason) and, if `compound` wrote any, a **Knowledge** line listing
+   (findings and their fixes, confirmed findings under 80 with their score, and rejected findings with the reason)
+   and, if `compound` wrote any, a **Knowledge** line listing
    the articles.
 
 ## G3: Merge
@@ -326,7 +356,22 @@ The G1 approval is in the plan, so the resumed session doesn't ask again.
   `<base branch>` is the repository's default branch (GitHub closes it on merge); otherwise use `Refs #N` and close it
   by hand in Phase 5. A story with no wave push has no draft PR yet. Mark it ready (`gh pr ready <n> --repo <gh repo>`,
   pre-approved at G1).
-- Watch CI with a background wait, not a poll. Most of it is already green from the per-wave pushes.
+- Watch CI with a background wait, not a poll: `gh pr checks <n> --repo <gh repo> --watch --fail-fast` with
+  `run_in_background`. Most of it is already green from the per-wave pushes.
+- **CI repair, at most 2 rounds.** When a check fails on the head you pushed:
+  1. Find the run, and save its failed log to a file: `gh run list --repo <gh repo> --branch <story-branch> --limit 5
+     --json databaseId,headSha,conclusion,workflowName`, then `gh run view <run id> --repo <gh repo> --log-failed >
+     "${TMPDIR:-/tmp}/sp-ci-<story-slug>.log"`. Read the file with `grep` or `sed -n`, not the raw output.
+  2. Classify it, and log the evidence:
+     - **flake:** the failing test passes alone on the story branch (`RUN -C <story> test-file <file>`), and neither it
+       nor anything it imports changed in the story. Re-run the failed jobs once:
+       `gh run rerun <run id> --repo <gh repo> --failed`.
+     - **environment:** the runner, the network, a secret or a quota; nothing the diff touches. Don't fix it in the
+       story: list it at G3.
+     - **real:** trace it to a T and reopen it ([waves.md](waves.md) §9), or add a fix T if it comes from the
+       combination (§5). Run it as a one-task wave, integrate, push.
+  3. Each re-run or repair push is one round. After 2 rounds with CI still failing, stop repairing, and present G3
+     with the failure, the evidence and what you tried.
 - List any cut tasks: the evidence, and the criteria now unmet.
 - Invoke `superpowers:verification-before-completion`, then on green plus the user's OK, merge with the repo's merge
   method (squash unless `CLAUDE.md` says otherwise), pinned to the head you verified:
@@ -335,7 +380,8 @@ The G1 approval is in the plan, so the resumed session doesn't ask again.
 
 ## Phase 5: Close
 
-1. A final role-only comment summarizing the outcome and the follow-ups. Close the issue by hand if the merge didn't.
+1. A final role-only comment summarizing the outcome and the follow-ups. Close the issue, and any sub-issues, by hand
+   if the merge didn't.
 2. Tell the user that the sharpest lessons often come after release: when a staging or production run, a load test or
    an incident produces evidence, run `/compound` again with it, from a branch (relative `<knowledge dir>`, so the
    articles go in their own PR) or anywhere (absolute).
@@ -357,8 +403,8 @@ The G1 approval is in the plan, so the resumed session doesn't ask again.
      T's blocks after its current `base:` line, leaving out `(old)` ones. The last block whose commits are all present
      is the phase that finished; any extra commits are from an agent that stopped before reporting.
   4. **Right after the G1 handoff** (G1 ticked, no `wave 1 start` logged): for each G1 batch write still marked
-     `pending`, check the issue for it first (it may have been posted), post it if it's missing, and mark it done
-     in the plan. Then start Phase 2. Read only the parts of the plan the build needs (header, Global Constraints,
+     `pending`, check the issue for it first (it may have been posted; for a sub-issue, list the issue's
+     sub-issues), post it if it's missing, and mark it done in the plan. Then start Phase 2. Read only the parts of the plan the build needs (header, Global Constraints,
      Review Focus, Rulings, Tasks), not the research tables again.
   5. Continue at the first unticked item.
 
@@ -413,7 +459,7 @@ Type: code | doc/ask | mixed · Target: <date> · Branch: <name> · Worktree: <p
 
 ## Tasks
 - [ ] T1 (local|outward) <change> · AC: <...> · Verify: <...> · Rollback: <...>
-  after: <T#, T# or -> · wave: <n> · role: <project name from RUN projects> | doc
+  after: <T#, T# or -> · wave: <n> · role: <project name from RUN projects> | doc · issue: <#m, on a story with sub-issues>
   files: <repo-relative paths; mark new ones (new)>
   interface: <new signatures and types QA stubs and tests target; or "changes <fn> in <file>">
   tests: <repo-relative test paths that prove the AC, including existing tests this T changes>

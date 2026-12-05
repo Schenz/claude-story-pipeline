@@ -14,4 +14,5 @@ First release: the story-pipeline skill (with `challenge.md`, `waves.md`, `resul
 `compound` skills for a per-repo knowledge base, the sp-qa / sp-developer / sp-reviewer agents, the hooks
 (`session-start.sh`, `guard.sh`, `single-command.py`, `verify.sh`, `verify-subagent.sh`) and their helpers, the
 presets, the example stack and cloud agents, and `install.sh` (user or `--project` install, requirement checks,
-manifest-based upgrades).
+manifest-based upgrades). The review model: a two-stage task review (spec, then quality) before each merge,
+confidence-scored findings (fix at 80+), a bounded CI repair loop at merge, and sub-issues for large stories.

@@ -164,10 +164,31 @@ are not loaded). If it isn't, stop at G1 and say so: the plan can't be built.
   (section 5) in `<wt>` with the T's base yourself. Then paste a `lead: <full commit sha>` line plus the gate output
   under the T, in place of a block. The `lead:` SHA counts in the union like a block's `commits:`.
 
+### Task review, in two stages
+
+A code T is ready to merge only after its last phase (refactor, or build) is accepted **and** it passes a task review.
+Dispatch `sp-reviewer` in task mode, in the background, with no `SP_*` markers (it's read-only, so the hook skips it).
+Give it the task worktree, the T's `base:`, the T verbatim (change, AC, `files:`, `interface:`, `tests:`) and the
+Global Constraints. Don't give it the result block's `notes:` or your own view. Send reviews that come due together in
+one message. It reviews in two stages:
+1. **Spec compliance**, first: each AC is met and proven by a named test; the code matches `interface:`; nothing in
+   the T is left undone; nothing beyond it, or outside `files:`, without a stated reason. A gap stops the review there.
+2. **Quality**, only when stage 1 passes: correctness and edge cases, repo rules from `CLAUDE.md`, naming,
+   duplication, tests that check behavior rather than implementation.
+
+Every finding carries a confidence from 0 to 100, on the scale in SKILL.md Phase 4. Paste the reviewer's verdict line
+under the T (as in `review: spec pass · quality pass` or `review: spec gap: <what>`). Then:
+- A stage-1 gap, or a MUST-FIX at 80 or more: a fix round (section 10) for the phase it traces to (red for a missing
+  or wrong criterion test, otherwise the developer's), with the findings as the evidence. Review again after it,
+  scoped to the new commits.
+- SHOULD-FIX and NIT findings, and anything under 80, don't hold the merge. List them under the T: Phase 4 sees them.
+
+A doc T gets no task review: the Phase 4 review covers it.
+
 ## 5. Integrate
 
-1. **Merge without waiting for a failing task.** When each task in the wave is either accepted or in its failure
-   policy (section 10), merge the accepted ones into the story branch **one at a time, in plan order**:
+1. **Merge without waiting for a failing task.** When each task in the wave is either ready to merge (accepted and
+   reviewed, section 4) or in its failure policy (section 10), merge the ready ones into the story branch **one at a time, in plan order**:
    `git -C <story> merge --no-ff --no-edit <the T's branch>`.
    A task still in its failure policy merges and integrates on its own once it's accepted. Its dependents wait for
    it.
@@ -234,8 +255,9 @@ Only after the integration check passes, so red tests never reach the remote:
   in the plan header.
 - **Later waves:** `gh pr edit <n> --repo <gh repo> --body-file <file>`.
 
-Both are pre-approved at G1. CI runs while the next wave builds. A CI failure traced to a ticked T reopens it
-(section 9).
+Both are pre-approved at G1. CI runs while the next wave builds. Read a CI failure as in SKILL.md's "CI repair" (G3):
+a flake gets one re-run of the failed jobs, an environment failure is listed for G3, and a real one traced to a
+ticked T reopens it (section 9). The 2-round repair limit applies at G3, on the final head.
 
 ## 8. Cleanup
 
