@@ -31,12 +31,17 @@ It writes:
 .claude/
   settings.json                     the hooks, merged in (existing keys and hooks are kept; a rerun adds nothing)
   skills/story-pipeline/            the lead's procedure
+  skills/recall/ skills/compound/   read and grow the repo's knowledge base (docs/knowledge/ by default)
   agents/sp-qa.md sp-developer.md sp-reviewer.md
   hooks/story-pipeline/
     config.sh                       from the example, with the clone paths commented out; edit and commit it
     .gitignore                      config.local.sh, mirrored-names.txt (created once; your edits stay)
+    install-manifest.txt            what install.sh wrote, for upgrades; commit it
     run.sh verify.sh guard.sh ...   the hooks, helpers and presets
 ```
+
+With the default `SP_KNOWLEDGE_DIR=docs/knowledge`, each story's PR can add articles there: the traps, decisions and
+measurements that story hit. They're reviewed with the code, and every later story, whoever runs it, starts from them.
 
 Then:
 1. Tailor `config.sh` ([tailoring.md](tailoring.md)). Everything in it is shared, so it holds the team's choices: the
@@ -120,11 +125,15 @@ or the repo's `.claude/settings.local.json` (personal, not committed).
 From an updated clone of this template:
 
 ```bash
-./install.sh --project ~/src/shop           # lists files that differ from the template and leaves them alone
-./install.sh --force --project ~/src/shop   # replaces them, keeping each as <file>.bak
+git -C ~/src/claude-story-pipeline pull
+./install.sh --project ~/src/shop           # updates what nobody changed; keeps and lists what the team changed
+./install.sh --force --project ~/src/shop   # also replaces those, keeping each as <file>.bak
 ```
 
-Review the diff, delete the `.bak` files, and open a PR. `config.sh` and the agents you added are never overwritten.
+`.claude/hooks/story-pipeline/install-manifest.txt` records what the last install wrote, so a rerun can tell the
+team's edits from upgrades. Commit it with the rest of `.claude/`, so whoever runs the next update gets the same
+answer. Read the template's `CHANGELOG.md` for any step to do by hand, review `git diff -- .claude`, delete the
+`.bak` files, and open a PR. `config.sh` and the agents you added are never overwritten.
 Run the hook tests in the template clone (`bash hooks/story-pipeline/tests/run.sh`) before you update: the project
 install doesn't carry them.
 

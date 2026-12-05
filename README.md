@@ -4,6 +4,10 @@ A starting template for running GitHub issues through [Claude Code](https://docs
 pipeline: one **lead** session plans and integrates, role agents build in parallel git worktrees test-first,
 deterministic hooks check every stop, and you're asked only at three gates.
 
+**Every story starts from a GitHub issue** (`run 123`), and the pipeline talks to GitHub through the `gh` CLI: it
+reads the issue and its links, comments on it, and opens and merges the PR. Repositories must be on GitHub; Jira or
+Azure DevOps work items aren't supported.
+
 The core works with any repository and any stack: it has no language, test runner or cloud built in. You tailor it
 once per repository, declaring its projects, picking their checks and agents, and choosing AWS, Azure or neither.
 [docs/tailoring.md](docs/tailoring.md) walks through it.
@@ -27,6 +31,10 @@ once per repository, declaring its projects, picking their checks and agents, an
   and exit codes). The lead accepts a phase only when that block, `git log` and the hook's verdict all agree.
 - **Failures don't stop the pipeline.** Two fix rounds, then a fresh debugging agent, then one re-plan. After that the
   task and its dependents are dropped and listed at G3.
+- **It learns, per repository.** At intake the `recall` skill pulls what earlier stories learned (traps, decisions,
+  measured behavior, beliefs that turned out wrong) from the repo's knowledge base into the plan, and the reviewer
+  gets the known traps in the changed paths. Before merge, `compound` writes what this story learned back, as short
+  articles with evidence, committed in the story's PR. Run `/compound` again when production evidence comes in.
 - **The plan stays local.** `PLAN.draft.md` in the story worktree holds the whole story. It's never committed (the
   guard refuses), the build starts in a fresh session after G1, and `resume <N>` picks up anywhere.
 
@@ -38,6 +46,8 @@ skills/story-pipeline/      the lead's procedure (installed)
   challenge.md              open-item checklist; proposer / challenger / red-team prompts
   waves.md                  waves, markers, dispatch, acceptance, integration, cleanup, failure policy
   result-block.md           the sp-result block
+skills/recall/              finds prior knowledge for a topic, issue or set of paths (installed)
+skills/compound/            writes what a story learned to the knowledge base (installed)
 agents/                     core agents (installed)
   sp-qa.md                  red phase: stubs + failing tests
   sp-developer.md           default developer for every project: green + refactor, or build mode
@@ -53,7 +63,9 @@ examples/agents/            stack and cloud agents to copy in while tailoring (n
   sp-ts-developer.md  sp-cs-developer.md  sp-infra-aws.md  sp-infra-azure.md
 docs/                       tailoring guides
 settings.hooks.json         the hooks block for ~/.claude/settings.json
-install.sh                  user install (~/.claude) or --project <repo> (the repo's .claude/)
+install.sh                  user install (~/.claude) or --project <repo> (the repo's .claude/); also upgrades
+VERSION, CHANGELOG.md       the release, and what changed in each (with any step to do by hand)
+CONTRIBUTING.md             how to change the template
 ```
 
 ## Requirements
@@ -62,10 +74,14 @@ install.sh                  user install (~/.claude) or --project <repo> (the re
   `await-verdict.sh` handles that order, and the older one).
 - The **[superpowers](https://github.com/obra/superpowers) plugin**: the pipeline uses its test-driven-development,
   systematic-debugging, verification-before-completion, receiving-code-review and dispatching-parallel-agents skills.
-- **`gh`** authenticated to the repo, plus `git`, `jq`, `python3`, `flock` and bash 4.4+.
+- **`gh`**, logged in (`gh auth login`) with access to the repo's issues and PRs, plus `git` 2.31+, `jq`, `python3`,
+  `flock` and bash 4.4+.
 - **Linux or WSL** is what it has been run on. macOS needs `brew install bash flock coreutils` (GNU `date -d` and
   `stat -c` are used); expect some porting.
-- Optional: `recall` / `compound` skills for a local knowledge base (`SP_KNOWLEDGE_DIR`).
+
+`install.sh` checks all of these. It installs missing packages with `apt-get`, `dnf` or `brew` when you pass
+`--install-deps`, or answer yes at its prompt (when run from a terminal); otherwise it prints the command. It
+only warns about Claude Code, the superpowers plugin and `gh auth`: those you set up yourself.
 
 ## Install
 
@@ -76,7 +92,9 @@ cd claude-story-pipeline
 ./install.sh --project ~/src/shop # or a project install: into the repo's .claude/, committed for the whole team
 ```
 
-Neither overwrites a changed file unless `--force` (which keeps a `.bak`).
+Add `--install-deps` to install missing packages without being asked. Neither mode overwrites a file that's already
+there and differs, unless `--force` (which keeps a `.bak`). That includes your own `recall` or `compound` skill, if
+you already have one: it's kept and listed.
 - **User install:** merge `settings.hooks.json` into `~/.claude/settings.json`, then follow
   [docs/tailoring.md](docs/tailoring.md).
 - **Project install:** the hooks are merged into the repo's `.claude/settings.json` for you. Follow
@@ -85,6 +103,24 @@ Neither overwrites a changed file unless `--force` (which keeps a `.bak`).
 Until `SP_REPO_PATTERN` in `config.sh` matches your repo, only `single-command.py` acts; with no project declared, the
 verifier checks only links to `.md` files (plus `SP_EXTRA_CHECK_CMD`). The docs write paths as `~/.claude/...`;
 in a project install, read them as `<repo>/.claude/...`.
+
+### Updating
+
+```bash
+git -C ~/src/claude-story-pipeline pull
+~/src/claude-story-pipeline/install.sh            # with the same flags as the first time (--project <repo>, --dest)
+```
+
+`install.sh` keeps a manifest of what it wrote (`hooks/story-pipeline/install-manifest.txt`), so a rerun knows
+which files you changed:
+- files you didn't change are updated, and new ones are added;
+- files the template dropped are removed, unless you changed them;
+- files you changed are kept and listed. Merge the new version by hand, or rerun with `--force` to take it (keeping
+  yours as `.bak`).
+
+It prints the old and new version. [CHANGELOG.md](CHANGELOG.md) says what changed, and lists any step it can't do for
+you, such as a new hook to merge into `~/.claude/settings.json`. In a project install, review
+`git diff -- .claude` and commit it in a PR.
 
 ### Recommended: a 1-hour prompt cache for the lead
 
@@ -187,7 +223,8 @@ bash hooks/story-pipeline/tests/run.sh
 ```
 
 Each test builds throwaway git repos, fake tools on `PATH` and its own config; none reads yours. Add a test with
-every hook change.
+every hook change. [CONTRIBUTING.md](CONTRIBUTING.md) has the rest: what belongs in the core, the versioning, and
+the PR flow.
 
 ## License
 

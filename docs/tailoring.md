@@ -110,6 +110,7 @@ Mirrored docs (a file per ask that matches an issue body) also need `SP_MIRRORED
 
 ## Updating
 
-Pull this repo and re-run `./install.sh`. Files you changed in `~/.claude` are left alone and listed; compare them
-with the new versions and merge by hand, or re-run with `--force` (it keeps `.bak` copies). `config.sh` and
-`mirrored-names.txt` are never overwritten.
+Pull this repo and re-run `./install.sh` with the same flags. Files you haven't changed are updated, and files the
+template dropped are removed. Files you changed are kept and listed: compare them with the new versions and merge by
+hand, or re-run with `--force` (it keeps `.bak` copies). `config.sh` and `mirrored-names.txt` are never overwritten.
+[CHANGELOG.md](../CHANGELOG.md) lists any step to do by hand, such as a new hook to merge into `settings.json`.

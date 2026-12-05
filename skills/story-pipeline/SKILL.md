@@ -14,6 +14,9 @@ paperwork.
 
 ## Repository settings
 
+**The input is a GitHub issue** in `<gh repo>`, read and written with the `gh` CLI. If `gh auth status` fails at
+intake, stop and tell the user to run `gh auth login`.
+
 **Where the pipeline is installed.** `<sp home>` is the `.claude` directory this skill was loaded from: two levels up
 from the skill's base directory. It's `~/.claude` for a **user install**, or `<primary clone>/.claude` for a
 **project install** (the pipeline committed in the repo for the whole team). Every pipeline path below starts from it.
@@ -37,7 +40,8 @@ isn't a checkout, and that exit means nothing.
 | `<primary clone>` | `SP_PRIMARY_CLONE` | the main checkout; never build in it |
 | `<worktrees root>` | `SP_WORKTREES_ROOT` | where story and task worktrees live, a sibling of the clone |
 | `<base branch>` | `SP_BASE_BRANCH` | stories branch from and PR into `origin/<base branch>` |
-| `<knowledge dir>` | `SP_KNOWLEDGE_DIR` | optional knowledge base for `recall` / `compound`; empty = skip those steps |
+| `<knowledge dir>` | `SP_KNOWLEDGE_DIR` | the knowledge base `recall` reads and `compound` writes. Relative (the default, `docs/knowledge`): in the repo, committed with each story's PR. Absolute: personal, outside the repo. Empty: skip those steps |
+| `<kb>` | | `<story worktree>/<knowledge dir>` when it's relative; `<knowledge dir>` itself when it's absolute |
 | `<role>` | `RUN -C <primary clone> projects` | the repo's projects: each line's name is a task `role:`, with its developer `agent=` and `red=` (1: red phase) |
 
 `RUN` below is `<sp home>/hooks/story-pipeline/run.sh`. It runs the configured checks (`install`, `typecheck`,
@@ -144,8 +148,7 @@ Log `intake`.
    - **code**: changes app or infra behavior;
    - **doc/ask**: docs, a request to another team (security, platform, legal), a decision record; waits on people;
    - **mixed**: both.
-4. If `<knowledge dir>` is set and you have a `recall` skill, run it on the subject and the likely paths.
-5. **Story worktree:** branch from `origin/<base branch>`.
+4. **Story worktree:** branch from `origin/<base branch>`.
    - Branch: `<type>/issue-<N>-<slug>`, where `<type>` is `feat`, `fix`, `docs` or `chore` (or the repo's own
      convention from `CLAUDE.md`) and `<slug>` is a few words of the title in kebab case. Keep `issue-<N>` in it:
      resume finds the story by it.
@@ -161,6 +164,11 @@ Log `intake`.
    - Run `echo SP_STORY_WORKTREE=<abs story worktree>` via Bash. Your own Stop hook finds the story worktree from it.
    - Then run `echo SP_STORY_BASE=$(git -C <story worktree> rev-parse HEAD)`. The Stop hook checks only what changed
      since the last such line. Waves re-echo it after each wave's merges and after each passing integration check.
+5. **Recall** (unless `<knowledge dir>` is empty): invoke the `recall` skill with `--kb <kb>`, the issue's subject and
+   the paths it likely touches. This is what earlier stories learned in this repo. The hits go under
+   `## Prior knowledge` in the plan (next step); turn any that bind the work into Global Constraints or Review Focus, and give
+   them to the research and challenge agents as known facts to build on (or to overturn, with evidence). A missing
+   knowledge base just means none yet.
 6. Write the brief into `PLAN.draft.md` in the story worktree root (template below). It stays local and
    uncommitted; the guard hook refuses to commit `*.draft.md` files. Add `*.draft.md` to the clone's
    `.git/info/exclude` so it never shows as untracked.
@@ -285,7 +293,8 @@ The G1 approval is in the plan, so the resumed session doesn't ask again.
 
 1. **Review trio, in parallel:**
    - `sp-reviewer` (Agent tool, in the background) with the story worktree path, base `origin/<base branch>`, and the
-     acceptance criteria. Don't give it your conclusions.
+     acceptance criteria. Don't give it your conclusions. Do give it the known traps in the changed paths: first run
+     `recall --kb <kb> --paths <changed files>` (unless `<knowledge dir>` is empty) and pass its hits as is.
    - `/code-review` via the Skill tool, effort first, with the story worktree as a path target:
      `/code-review medium <story worktree path>`. A path works from any cwd; a PR number or branch name resolves
      against cwd, which in a user install isn't the repo.
@@ -301,8 +310,15 @@ The G1 approval is in the plan, so the resumed session doesn't ask again.
 3. Confirmed must-fix and should-fix findings become Ts in a **review wave** (same red → green → refactor, same
    waves.md). A finding traced to one ticked T reopens it (waves.md, "Reopen a ticked task"); any other finding
    becomes a new T. Then re-review, scoped to the review wave's changes. Log `review`.
-4. Write the PR description with a **Checks** section (deterministic gate results, CI) and a **Review** section
-   (findings, fixes, and rejected findings with the reason).
+4. **Compound** (unless `<knowledge dir>` is empty): invoke the `compound` skill with `--kb <kb> --story <N>
+   --plan <story worktree>/PLAN.draft.md --base origin/<base branch> --checkout <story worktree>`. This is how the
+   next story in this repo starts smarter: the traps, decisions and invalidations this one hit. When `<kb>` is in the
+   story worktree, commit the new and changed articles on the story branch (`git -C <story worktree> add <files>`,
+   then `git -C <story worktree> commit -F <message file>`, message `docs(knowledge): <what>`), so they merge with
+   the PR. A spinout draft it writes goes into the next G2 batch. Writing nothing is a fine outcome.
+5. Write the PR description with a **Checks** section (deterministic gate results, CI), a **Review** section
+   (findings, fixes, and rejected findings with the reason) and, if `compound` wrote any, a **Knowledge** line listing
+   the articles.
 
 ## G3: Merge
 
@@ -320,8 +336,9 @@ The G1 approval is in the plan, so the resumed session doesn't ask again.
 ## Phase 5: Close
 
 1. A final role-only comment summarizing the outcome and the follow-ups. Close the issue by hand if the merge didn't.
-2. If `<knowledge dir>` is set and you have a `compound` skill, run it. You never entered a worktree, so you can write
-   there directly.
+2. Tell the user that the sharpest lessons often come after release: when a staging or production run, a load test or
+   an incident produces evidence, run `/compound` again with it, from a branch (relative `<knowledge dir>`, so the
+   articles go in their own PR) or anywhere (absolute).
 3. Ask whether to delete the remote branch, the story worktree, and any kept task branches (unmerged attempts; they
    keep their `--t<n>` or `--t<n>-r<k>` names). Task worktrees are already gone (waves.md cleanup).
 
@@ -366,8 +383,8 @@ to its `CLAUDE.md`, not here.
 - **No branch commit SHAs** in docs: they die on squash. Cite the PR or the issue.
 - A new doc gets linked from wherever the repo indexes its docs (a README table, a docs index).
 - **Decisions** become decision records (ADRs) or amendments where the repo keeps them, with the decider by role.
-- **Knowledge** (traps, behavior, evidence, invalidations) goes in the local knowledge base, if there is one, not the
-  repo.
+- **Knowledge** (traps, behavior, evidence, invalidations) goes in `<kb>` through `compound`, not in code comments or
+  other docs.
 
 ## PLAN.draft.md template
 
@@ -377,6 +394,9 @@ Type: code | doc/ask | mixed · Target: <date> · Branch: <name> · Worktree: <p
 
 ## Brief
 <what the story needs, in 3-6 bullets, with sources>
+
+## Prior knowledge
+<recall's hits, as returned; or "No relevant prior knowledge.">
 
 ## Facts (researcher ∥ verifier)
 | Fact | Source | Verified independently |

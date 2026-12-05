@@ -27,8 +27,10 @@ SP_WORKTREES_ROOT="$SP_PRIMARY_CLONE.worktrees"
 SP_BASE_BRANCH=main
 # Space-separated. The guard refuses direct pushes to these.
 SP_PROTECTED_BRANCHES="main"
-# Optional knowledge base for `recall` / `compound` skills, if you have them. Empty = skip those steps.
-SP_KNOWLEDGE_DIR=""
+# The knowledge base: `recall` reads it at intake and review, `compound` adds what each story learned before merge.
+# Relative (to the repo root): committed with each story's PR, so the whole team's stories learn from each other.
+# Absolute: a personal one outside the repo, never committed. Empty: no recall or compound steps.
+SP_KNOWLEDGE_DIR=docs/knowledge
 # How many heavy checks (typecheck, test runs) may run at once, across every session and agent. Size it to your RAM:
 # a big TypeScript or .NET build can take several GB.
 SP_HEAVY_SLOTS=2
