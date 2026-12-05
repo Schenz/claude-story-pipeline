@@ -1,0 +1,392 @@
+---
+name: story-pipeline
+description: "Use when the user says to pick up, run or work a GitHub issue or story with the pipeline (\"run 675\", \"pick up #95 with the pipeline\"), or to resume one (\"resume 675\", \"here's the reply on 368\"), as the lead session, in a repository configured for it (the hooks' config.sh). Covers code, documentation/ask and mixed stories, with open questions settled by agent consensus instead of user Q&A, code built in parallel TDD waves, and the user asked only at three gates."
+---
+
+> Repo rules in the checkout's `CLAUDE.md` always win over this file.
+
+# Story pipeline
+
+You are the **lead**. Delegate the work to the role agents. Let agents settle open questions by challenging each
+other, with evidence. Let the hooks be the verifier. Keep the user to three gates. Each phase below says what you do,
+who you hand it to, and what has to exist before you move on. Dig into each step: the research is the point, not
+paperwork.
+
+## Repository settings
+
+**Where the pipeline is installed.** `<sp home>` is the `.claude` directory this skill was loaded from: two levels up
+from the skill's base directory. It's `~/.claude` for a **user install**, or `<primary clone>/.claude` for a
+**project install** (the pipeline committed in the repo for the whole team). Every pipeline path below starts from it.
+Give it to every agent you dispatch as an `SP_HOME=<sp home>` line (absolute path, `~` expanded), so the agents use the
+same copy as the hooks.
+
+Everything project-specific comes from the hooks' config, `<sp home>/hooks/story-pipeline/config.sh` (plus
+`config.local.sh` beside it, if present). Read it once at intake with `RUN -C <primary clone> show` and use the values
+throughout. In a project install the primary clone is the directory you started in; in a user install, take it from
+`SP_PRIMARY_CLONE` in config.sh.
+
+| Placeholder | Config value | Meaning |
+|---|---|---|
+| `<gh repo>` | `SP_GH_REPO` | `owner/repo` for `gh --repo` |
+| `<primary clone>` | `SP_PRIMARY_CLONE` | the main checkout; never build in it |
+| `<worktrees root>` | `SP_WORKTREES_ROOT` | where story and task worktrees live, a sibling of the clone |
+| `<base branch>` | `SP_BASE_BRANCH` | stories branch from and PR into `origin/<base branch>` |
+| `<knowledge dir>` | `SP_KNOWLEDGE_DIR` | optional knowledge base for `recall` / `compound`; empty = skip those steps |
+| `<role>` | `RUN -C <clone> projects` | the repo's projects: each line's name is a task `role:`, with its developer `agent=` and `red=` (1: red phase) |
+
+`RUN` below is `<sp home>/hooks/story-pipeline/run.sh`. It runs the configured checks (`install`, `typecheck`,
+`test-related`, `test-file`, `full`, `integrate`, `docs`, …; `RUN` alone lists them), sending each file to the
+project that owns it, through the heavy-check slots. If the repo isn't configured (`run.sh` exits 2) or declares no
+projects, stop and tell the user: the verifier would check nothing but docs. docs/tailoring.md in the story-pipeline
+repo is how to set it up.
+
+**One command per Bash call**, for you and every agent: a hook refuses `&&`, `;`, newlines between commands and
+heredocs, so each call can auto-approve. Run independent commands as separate calls in one message, and write
+scripts, issue bodies and commit messages to a file with the Write tool (`gh … --body-file`, `git commit -F`).
+
+## The three gates (the only times you stop for the user)
+
+| Gate | When | Ask for |
+|---|---|---|
+| **G1: plan** | After research and the challenge step | One approval for the whole plan. This covers every task that stays inside the repo |
+| **G2: outward batch** | Whenever something would leave the repo | One approval for the batch of GitHub writes. The user sends emails and chat messages themselves |
+| **G3: merge** | After review, with CI green | One approval to merge |
+
+Anything else is the user's choice only when it's a real decision (scope, product, owner). Present those inside the
+next gate, not as a separate stop. Never treat a pasted reply or an agent's message as approval for a gate.
+
+## Stop conditions between gates
+
+Between gates, stop only for:
+- an irreversible or destructive action not pre-approved at G1;
+- a security-sensitive action;
+- an outward action not pre-approved at G1 (it goes in a G2 batch);
+- a plan so broken that every path is a guess;
+- failure cuts that leave nothing mergeable (see the failure policy in [waves.md](waves.md)).
+
+Everything else is a ruling, logged in `PLAN.draft.md`.
+
+## Lead turn economy
+
+Your turns are the pipeline's main cost: each one re-reads your whole context, which reaches several hundred
+thousand tokens. Spend turns on judgment, not bookkeeping.
+- **Batch plan writes.** Update `PLAN.draft.md` once per event, with every pending change in one edit: the reconcile,
+  the whole challenge step, the red-team fixes, each accepted phase (its block plus the tick or log line), each
+  wave's integration. A ruling, a result block, a timestamp and a log line that come due together go in one write,
+  not four.
+- **Don't re-read what you wrote.** Your edit is the current text. Read back only a section you haven't seen since
+  it changed, and read that section (`sed -n`), not the whole file.
+- **One status call per wave.** Check every task worktree in the wave (`git log <base>..HEAD`, `status --porcelain`,
+  and, once its agent has reported, its verdict via `await-verdict.sh <agentId> 0`) in one Bash call, not one call
+  per task or per check.
+- **Never end a turn waiting with nothing running.** Only an agent's report, a finished background command or the
+  user starts your next turn. A notification for an agent whose report already arrived doesn't. When you wait on a
+  verdict, a waiter must be running (`await-verdict.sh`, [waves.md](waves.md) §4); otherwise the pipeline stalls
+  until the user types `resume`.
+
+## Superpowers usage
+
+- **Used:** `superpowers:test-driven-development` (as the handoff between roles: sp-qa red, developer green and
+  refactor), `superpowers:systematic-debugging` (the failure policy's fresh agent),
+  `superpowers:verification-before-completion` (you, before ticking a T and before G3),
+  `superpowers:receiving-code-review` (the finding verifier), `superpowers:dispatching-parallel-agents` (research,
+  challenge items, waves, the review trio).
+- **Borrowed, not invoked:** `superpowers:brainstorming` and `superpowers:writing-plans`. Their hard gates ask the
+  user, and their default files go into the repo. Their substance is inlined instead: the open-item checklist in
+  [challenge.md](challenge.md) and the plan template below.
+
+## Phase timestamps
+
+Each one goes on the `phases:` line in `## Log`, as `<name> <date -Iminutes>`, so cycle time can be measured. Each
+phase below names its own logging step.
+
+| Name | When |
+|---|---|
+| `intake` | you start Phase 0 |
+| `research` | Phase 1's reconcile ends |
+| `G1` | the user approves the plan |
+| `wave <k> start`, `wave <k> end` | waves.md sections 2 and 6 |
+| `review` | Phase 4's confirmed findings are fixed (or there were none) |
+| `G3` | the user approves the merge |
+
+## Phase 0: Intake (you)
+
+Where the lead session starts depends on the install. Until you echo `SP_STORY_WORKTREE`, the Stop hook and the guard
+act on whatever checkout cwd is in.
+- **User install:** in `<worktrees root>`, not inside any checkout.
+- **Project install:** at the top of the primary clone, the only place Claude Code loads the repo's `.claude/` from.
+  The clone must be clean and on `<base branch>`: never edit in it, and if `git -C <primary clone> status --porcelain`
+  shows changes at intake, stop and tell the user, since the Stop hook would hold your stops on their work.
+
+Log `intake`.
+
+1. Read the issue, its comments and timeline, the parent feature or epic, linked issues and PRs.
+   - Find the target date, if the tracker has one (a project field on the issue, then on its parent).
+   - Find who's waiting on what.
+2. **Duplicates and ownership:** search open and closed issues and open PRs. If someone else is assigned or has a PR
+   open, stop and tell the user. This is an owner decision before G1, not a sixth stop condition.
+3. **Classify** the story. This decides the roles:
+   - **code**: changes app or infra behavior;
+   - **doc/ask**: docs, a request to another team (security, platform, legal), a decision record; waits on people;
+   - **mixed**: both.
+4. If `<knowledge dir>` is set and you have a `recall` skill, run it on the subject and the likely paths.
+5. **Story worktree:** branch from `origin/<base branch>`.
+   - Branch: `<type>/<story id>-<slug>`, or `<type>/issue-<N>-<slug>`.
+   - Location: `<worktrees root>/<name>`, never under `.claude/worktrees/`, where test runners and the compiler read
+     the primary clone's config.
+   - `git -C <primary clone> fetch origin`, then
+     `git -C <primary clone> worktree add -b <branch> <path> origin/<base branch>`.
+   - For code and mixed stories, start `RUN -C <path> install` there **in the background** (`run_in_background`). It's
+     ready long before research ends. Confirm from its completion notice that it exited 0 before the G1 handoff, and
+     log it in the plan; if it didn't, read its output and fix it then.
+   - **Don't `EnterWorktree`.** Drive everything with absolute paths and `git -C <path>`. One code path for the story
+     and its task worktrees.
+   - Run `echo SP_STORY_WORKTREE=<abs story worktree>` via Bash. Your own Stop hook finds the story worktree from it.
+   - Then run `echo SP_STORY_BASE=$(git -C <story worktree> rev-parse HEAD)`. The Stop hook checks only what changed
+     since the last such line. Waves re-echo it after each wave's merges and after each passing integration check.
+6. Write the brief into `PLAN.draft.md` in the story worktree root (template below). It stays local and
+   uncommitted; the guard hook refuses to commit `*.draft.md` files. Add `*.draft.md` to the clone's
+   `.git/info/exclude` so it never shows as untracked.
+
+Intake's GitHub writes (assign plus the "picked up by" comment) go in the G1 batch.
+
+## Phase 1: Research (parallel)
+
+Dispatch both in **one** message:
+- **Researcher**: `Explore` or `general-purpose`. Gets the questions and the paths. Returns facts with `file:line`,
+  issue or PR numbers and dates.
+- **Verifier**: `general-purpose`. Gets the **same questions, not the researcher's answers, and not your account of
+  the work**. Returns its own evidence.
+
+Then reconcile:
+- When they agree, the fact goes in the plan.
+- When they disagree, investigate it yourself before planning. The disagreement is usually where the record is
+  incomplete.
+- For doc/ask stories, check every claim about code or deploy state against the code yourself, as in "production
+  only enables feature X" (read both the base branch and whatever branch production deploys from).
+
+Log `research`.
+
+## Phase 1.5: Challenge (agents settle the open questions; procedure in [challenge.md](challenge.md))
+
+This replaces asking the user questions one by one.
+1. **Open items:** list what research left open, using the checklist in challenge.md (goals, edge cases,
+   approaches, files, interfaces, the tests that prove each criterion).
+2. **Proposer and challenger** per item, at most 2 rounds, at most 4 items at once. Every claim cites `file:line`,
+   an issue or PR, or command output. Agreement without evidence doesn't count.
+3. Record each outcome in `## Rulings` as a `Ruling:` or an `Escalation:` line. Product, scope and owner items always
+   escalate: they're the user's, at G1.
+4. Draft the tasks (G1 below), then one **plan red-team**: a fresh agent reads `PLAN.draft.md` cold and lists defects.
+   Fix each, or record a ruling. Once.
+
+**Scope:** before G1 for every story type. After G1, only for factual items (a Phase 3 reply, a failure-policy
+re-plan). A product or scope question raised after G1 goes into the next G2 batch as a spinout proposal.
+
+## G1: Plan
+
+Fill `PLAN.draft.md` with numbered tasks:
+- **T#**: yours or an agent's. Each has a change, an acceptance criterion, a verification step and a rollback. Code
+  Ts also carry `after:`, `wave:`, `role:`, `files:`, `interface:` and `tests:` (template below).
+- **H#**: the user's (send a message, ask someone).
+- **W#**: an outside event you wait for.
+
+Mark each T as **local** or **outward**. Present as **one** approval request:
+- the brief and the plan;
+- the rulings, one line each;
+- the escalations, each as a question with its positions and what it changes;
+- the pre-approvals: the intake GitHub writes, **pushing the story branch, opening and updating a draft PR into
+  `<base branch>`**, and **task-worktree cleanup per [waves.md](waves.md) §8**: (a) force-removing merged and recorded
+  task worktrees and their branches, and (b) plain `worktree remove` of an unmerged attempt after its `wip:` commit,
+  branch kept.
+
+Record each escalation answer as a `Ruling:` that cites the user and the date. Log `G1`. After G1, run every local T
+without asking.
+
+### Hand off to a fresh session at G1
+
+The build runs in a fresh session, so research and challenge transcripts don't ride along on every build turn. Once
+the user approves:
+1. In **one** write, make `PLAN.draft.md` self-sufficient: tick `G1 plan approved <date>`; add the escalation
+   answers as `Ruling:` lines; list the pre-approved G1 batch under `## Gates`, with the exact text of each GitHub
+   write and `pending` after each; log `G1`. Anything the build needs from this session goes in the plan now.
+2. Check that nothing is still running: no background agents, and the story worktree's install has exited 0 (from its
+   completion notice; if it hasn't finished, wait for it). Log `install: exit 0` in the plan.
+3. Tell the user, and stop: "Plan approved and saved. Type `/clear`, then `resume <N>`. The build starts from the
+   plan." Don't start the G1 batch or a wave in this session.
+
+The G1 approval is in the plan, so the resumed session doesn't ask again.
+
+## Phase 2: Build waves (procedure in [waves.md](waves.md))
+
+- **Waves:** computed from `after:`, at most 3 tasks per wave. Each task gets its own task worktree, branched from the
+  story branch, installed in parallel.
+- **Per code T in a `red=1` project, red → green → refactor across roles:** `sp-qa` writes the stubs and failing
+  criterion tests (red); then the project's `agent=` makes them pass and refactors, in one dispatch. A developer never
+  weakens a given test; it reports `status: test-wrong` instead, and red runs again with that finding.
+- **Ts in a `red=0` project** (infra, or a stack without a red adapter) have no red phase: the project's agent keeps
+  its own test-first loop (`phase: build`). **Doc Ts** have no red phase.
+- **Markers:** every build agent's prompt starts with the `SP_*` marker lines in waves.md. The SubagentStop hook
+  reads them and verifies that agent's stop deterministically: format, lint, the extra check, typecheck, related
+  tests, and in red mode, that the criterion tests fail for the right reason. Its verdict can land after the agent's
+  report: wait for it with `await-verdict.sh` (waves.md §4). A block is the agent's work to fix. Fix the work, never
+  the gate. If the gate itself is wrong (a false block), don't edit or bypass it: log it with the evidence, verify
+  that task by hand, and raise it at the next gate.
+- **Integrate:** merge the accepted task branches into the story branch one at a time, in plan order, without
+  waiting for a task still in its failure policy (its dependents wait). Then check what the merges changed with
+  `RUN -C <story> integrate <wave base>`: each touched project's full check (it takes every heavy slot), plus the
+  docs gate for any `.md` change.
+- **Push** the story branch after each green wave and open or update the draft PR (pre-approved at G1). CI runs while
+  the next wave builds. Red tests never reach the pushed branch.
+- **Evidence:** paste each agent's `sp-result` block under its T without rewriting (format in
+  [result-block.md](result-block.md)). Invoke `superpowers:verification-before-completion` before each tick. A doc
+  T you do yourself has no block and no hook check: run the docs gate yourself before ticking.
+- **Failures** don't stop the pipeline: 2 fix rounds, a fresh debugging agent, one re-plan through the challenge
+  step, then drop the task and its dependents and list them at G3.
+
+## Phase 3: Outreach (doc/ask and mixed stories)
+
+1. **Drafter:** write every outward message into the story worktree's `<issue>-message-drafts.draft.md` and open it
+   in the user's editor (for example `code <file>`). Rules:
+   - plain language;
+   - say who it's to and on which thread;
+   - name only real contacts the user confirmed;
+   - in GitHub text, roles only.
+2. **G2:** list the GitHub writes in one batch (comments, issue-body syncs, labels, new issues) and ask once. The user
+   sends emails and chat messages, then says which were sent.
+3. **Scribe:** when the user pastes a reply, do all of this in **one turn**:
+   - record it, answer by answer, in the ask's doc file and the issue body, if the project mirrors asks that way;
+   - tick the H and W items;
+   - settle any factual question the reply raises through the challenge step;
+   - update the plan;
+   - draft any follow-up;
+   - post one role-only status comment, inside the next G2 batch.
+
+   If the reply changes scope (for example, it would need app changes), propose a **spinout story** instead of growing
+   this one.
+
+## Phase 4: Review
+
+1. **Review trio, in parallel:**
+   - `sp-reviewer` (Agent tool, in the background) with the story worktree path, base `origin/<base branch>`, and the
+     acceptance criteria. Don't give it your conclusions.
+   - `/code-review` via the Skill tool, effort first: `medium <PR number>`. If no PR exists yet, use
+     `/code-review medium <story worktree path>` (a path target, not a branch name).
+   - **Security review:** a `general-purpose` agent (Agent tool, in the background, no `SP_*` markers, so the hook
+     skips it). Give it the story worktree path and the base as a full SHA
+     (`git -C <story worktree> merge-base origin/<base branch> HEAD`), and have it read the change with
+     `git -C <story worktree> diff <base>..HEAD`. Ask for security findings only, as MUST-FIX / SHOULD-FIX with
+     `file:line`. Not `/security-review`: it reviews the session cwd's branch, which isn't the story, and it may
+     prompt.
+2. **Finding verifier:** a fresh `general-purpose` agent gets every finding, the story worktree and the criteria, and
+   applies `superpowers:receiving-code-review`. It marks each finding confirmed or rejected, with evidence
+   (`file:line`, command output).
+3. Confirmed must-fix and should-fix findings become Ts in a **review wave** (same red → green → refactor, same
+   waves.md). A finding traced to one ticked T reopens it (waves.md, "Reopen a ticked task"); any other finding
+   becomes a new T. Then re-review, scoped to the review wave's changes. Log `review`.
+4. Write the PR description with a **Checks** section (deterministic gate results, CI) and a **Review** section
+   (findings, fixes, and rejected findings with the reason).
+
+## G3: Merge
+
+- Push the branch, then open or update the PR into `<base branch>`. Reference the issue with `Closes #N` when
+  `<base branch>` is the repository's default branch (GitHub closes it on merge); otherwise use `Refs #N` and close it
+  by hand in Phase 5. A story with no wave push has no draft PR yet. Mark it ready (`gh pr ready <n>`).
+- Watch CI with a background wait, not a poll. Most of it is already green from the per-wave pushes.
+- List any cut tasks: the evidence, and the criteria now unmet.
+- Invoke `superpowers:verification-before-completion`, then on green plus the user's OK, merge with the repo's merge
+  method (squash unless `CLAUDE.md` says otherwise), pinned to the head you verified:
+  `gh pr merge <n> --squash --match-head-commit "$(git -C <story worktree> rev-parse HEAD)"`. Use the full SHA. If the
+  team doesn't self-merge, hand the PR to its reviewers instead and say so. Log `G3`.
+
+## Phase 5: Close
+
+1. A final role-only comment summarizing the outcome and the follow-ups. Close the issue by hand if the merge didn't.
+2. If `<knowledge dir>` is set and you have a `compound` skill, run it. You never entered a worktree, so you can write
+   there directly.
+3. Ask whether to delete the remote branch, the story worktree, and any kept task branches (unmerged attempts; they
+   keep their `--t<n>` or `--t<n>-r<k>` names). Task worktrees are already gone (waves.md cleanup).
+
+## Pause and resume
+
+- The plan, with its ticks, result blocks and rulings, lives in `PLAN.draft.md`. To resume ("resume <N>", or a
+  pasted reply):
+  1. `echo SP_STORY_WORKTREE=<abs story worktree>` via Bash again, then
+     `echo SP_STORY_BASE=$(git -C <story worktree> rev-parse HEAD)`.
+  2. Re-read the plan, the issue, and `git -C <story worktree> log origin/<base branch>..HEAD`.
+  3. Re-list the live task worktrees with `git -C <story worktree> worktree list`. For each one, match
+     `git -C <task worktree> log --format=%H <base>..HEAD` to the union of `commits:` (and `lead:` SHAs) over the
+     T's blocks after its current `base:` line, leaving out `(old)` ones. The last block whose commits are all present
+     is the phase that finished; any extra commits are from an agent that stopped before reporting.
+  4. **Right after the G1 handoff** (G1 ticked, no `wave 1 start` logged): for each G1 batch write still marked
+     `pending`, check the issue for it first (it may have been posted), post it if it's missing, and mark it done
+     in the plan. Then start Phase 2. Read only the parts of the plan the build needs (header, Global Constraints,
+     Review Focus, Rulings, Tasks), not the research tables again.
+  5. Continue at the first unticked item.
+
+## Story-type differences
+
+| | code | doc/ask | mixed |
+|---|---|---|---|
+| Roles | proposer, challenger, QA, developer, reviewer | researcher, verifier, proposer, challenger, drafter, scribe, reviewer | all |
+| Deterministic gate | code gate, per build agent and at your stop | docs gate (links, the extra check, names in mirrored files) | both |
+| Judgment check | reviewer trio plus finding verifier | **verifier** for every claim; reviewer for consistency | both |
+| Where time goes | build waves | waits (W): the plan must survive days | — |
+
+## Doc conventions to enforce
+
+These defaults hold unless `CLAUDE.md` says otherwise; add the project's own (headers, banners, where decisions live)
+to its `CLAUDE.md`, not here.
+- **Mirrored files:** if the project keeps a file per ask that mirrors an issue body (`SP_MIRRORED_REGEX`), keep the
+  two in sync. Working files (status pages, task lists, drafts) don't get committed.
+- **Names:** role-only in issue-mirrored files and in GitHub text. The docs gate checks mirrored files against
+  `SP_NAMES_FILE`.
+- **Headers:** if sibling files carry a header (an AI-generated notice, a classification banner), new docs get it too.
+- **No branch commit SHAs** in docs: they die on squash. Cite the PR or the issue.
+- A new doc gets linked from wherever the repo indexes its docs (a README table, a docs index).
+- **Decisions** become decision records (ADRs) or amendments where the repo keeps them, with the decider by role.
+- **Knowledge** (traps, behavior, evidence, invalidations) goes in the local knowledge base, if there is one, not the
+  repo.
+
+## PLAN.draft.md template
+
+```
+# <issue> <title>: plan (local, uncommitted)
+Type: code | doc/ask | mixed · Target: <date> · Branch: <name> · Worktree: <path> · PR: <n or none>
+
+## Brief
+<what the story needs, in 3-6 bullets, with sources>
+
+## Facts (researcher ∥ verifier)
+| Fact | Source | Verified independently |
+
+## Rulings
+- C1 Ruling: <decision> — <evidence> — <cost if wrong>
+- C2 Escalation: <question> — <positions A/B with evidence> — <what it changes>
+
+## Global Constraints
+<rules every T obeys: environment guards, no spec IDs in code, file headers, ...>
+
+## Review Focus
+<the 2-4 places a reviewer should look hardest, and why>
+
+## Tasks
+- [ ] T1 (local|outward) <change> · AC: <...> · Verify: <...> · Rollback: <...>
+  after: <T#, T# or -> · wave: <n> · role: <project name from RUN projects> | doc
+  files: <repo-relative paths; mark new ones (new)>
+  interface: <new signatures and types QA stubs and tests target; or "changes <fn> in <file>">
+  tests: <repo-relative test paths that prove the AC, including existing tests this T changes>
+  base: <full sha, filled at wave start> · branch: <story-branch>--t1
+  <every sp-result block, pasted as returned; or `lead: <sha>` plus the docs-gate output for a doc T you did>
+  <on a new base: mark every block above (old), then add new base: and branch: lines (…--t1-r2) here>
+- [ ] H1 <user action>
+- [ ] W1 <outside event>
+
+## Gates
+- [ ] G1 plan approved <date>
+- [ ] G2 batches: <date: what was approved>
+- [ ] G3 merge approved <date>
+
+## Log
+phases: intake <date -Iminutes> · research <…> · G1 <…> · wave 1 start <…> · wave 1 end <…> · ... · review <…> · G3 <…>
+<date: what happened, with links; rulings made between gates; cut tasks>
+```

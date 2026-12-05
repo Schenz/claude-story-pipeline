@@ -1,0 +1,4 @@
+{"type":"user","isSidechain":true,"message":{"role":"user","content":"SP_WORKTREE=/home/dev/app.worktrees/spike--t1\nSP_BASE=0000000000000000000000000000000000000000\nSP_MODE=red\nSP_CRITERION_TESTS=a.test.ts,b.test.ts\n\nThis is a hook test. Run `pwd` with Bash, then reply with just the word \"done\"."},"uuid":"a1929eec-1303-4e75-97c6-b506f5ccd5b8","timestamp":"2026-11-19T21:01:29.105Z"}
+{"type":"attachment","isSidechain":true,"message":null,"uuid":"8cab39cb-cef8-4c23-8ec1-f8f6767558e9","timestamp":"2026-11-19T21:01:29.121Z"}
+{"type":"assistant","isSidechain":true,"message":{"role":"assistant","content":[{"type":"text","text":"working"}]}}
+{"type":"user","isSidechain":true,"message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"x","content":"SP_WORKTREE=/home/dev/app.worktrees/other--t2\nSP_BASE=1111111111111111111111111111111111111111"}]}}
