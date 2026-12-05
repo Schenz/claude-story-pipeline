@@ -1,0 +1,5 @@
+# Extended regexes, one per line, that must not appear in files mirrored to GitHub issue bodies (SP_MIRRORED_REGEX
+# in config.sh), which name roles, not people. Copy to mirrored-names.txt (or wherever SP_NAMES_FILE points) and list
+# the people who come up in your project: colleagues, contacts on other teams, yourself. Keep that copy local.
+# Jane Doe
+# \bDoe\b

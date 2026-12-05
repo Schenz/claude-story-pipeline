@@ -1,0 +1,44 @@
+name: test
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: test-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  tests:
+    name: hook and install tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+      - name: Tools
+        # The runner image has git, jq, python3, flock (util-linux) and bash 5; fail early if that ever changes.
+        run: |
+          for t in git jq python3 flock; do command -v "$t"; done
+          bash --version | head -1
+          git config --global user.email ci@example.com
+          git config --global user.name ci
+      - name: Run the test suite
+        run: bash hooks/story-pipeline/tests/run.sh
+
+  version:
+    name: VERSION and CHANGELOG bumped
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+      - name: Check
+        env:
+          BASE: ${{ github.base_ref }}
+        run: bash .github/scripts/check-version.sh "origin/$BASE"

@@ -1,0 +1,5 @@
+# Personal, per-machine files: never commit them here.
+hooks/story-pipeline/config.sh
+hooks/story-pipeline/mirrored-names.txt
+*.draft.md
+*.bak
