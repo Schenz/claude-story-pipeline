@@ -40,7 +40,8 @@ throwaway repos, fake tools and their own config. To try an install change, inst
 
 ## Versioning and the changelog
 
-Installed files are everything under `skills/`, `agents/` and `hooks/`. When a PR changes any of them:
+Installed files are everything under `skills/`, `agents/` and `hooks/` (the hook tests don't count). When a PR
+changes any of them:
 1. Bump `VERSION` ([semver](https://semver.org)): patch for fixes, minor for new features or settings, major when an
    existing config or install needs changes to keep working.
 2. Add an entry at the top of `CHANGELOG.md`: what changed for someone upgrading, not how. Mark anything they must do
@@ -54,6 +55,8 @@ ones they'll merge by hand.
 ## Pull requests
 
 1. Branch from `main`, and keep each PR to one change.
-2. Run `bash hooks/story-pipeline/tests/run.sh` and paste the totals in the PR description.
+2. Run `bash hooks/story-pipeline/tests/run.sh` before you push. CI (`.github/workflows/test.yml`) runs it again on
+   every PR, and checks the version rule above with `.github/scripts/check-version.sh` (run it yourself with
+   `bash .github/scripts/check-version.sh origin/main`). Both must pass to merge.
 3. Say what you tried for real, beyond the tests (a story run, an install into a scratch repo), and what you didn't.
 4. A maintainer reviews it and squash-merges it. A release is whatever `VERSION` says on `main`.

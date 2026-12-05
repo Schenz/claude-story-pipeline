@@ -223,7 +223,7 @@ bash hooks/story-pipeline/tests/run.sh
 ```
 
 Each test builds throwaway git repos, fake tools on `PATH` and its own config; none reads yours. Add a test with
-every hook change. [CONTRIBUTING.md](CONTRIBUTING.md) has the rest: what belongs in the core, the versioning, and
+every hook change. CI runs the suite on every PR and push to `main`. [CONTRIBUTING.md](CONTRIBUTING.md) has the rest: what belongs in the core, the versioning, and
 the PR flow.
 
 ## License
