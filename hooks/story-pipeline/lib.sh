@@ -155,7 +155,9 @@ _sp_jq_text='def txt: if type=="string" then . elif type=="array" then map(txt)|
 sp_marker() {
 	local f=$1 name=$2 v
 	[ -r "$f" ] || return 1
-	v=$(jq -Rrn "$_sp_jq_text"'first(inputs|fromjson?|select(type=="object" and .type=="user"))|(.message.content//"")|txt' "$f" 2>/dev/null \
+	# `|| true` on jq: grep -m1 stops reading at the first match, so with a long prompt jq dies of SIGPIPE, and under
+	# pipefail that would read as "no marker".
+	v=$( { jq -Rrn "$_sp_jq_text"'first(inputs|fromjson?|select(type=="object" and .type=="user"))|(.message.content//"")|txt' "$f" 2>/dev/null || true; } \
 		| grep -m1 -E "^[[:space:]]*${name}=" | sed -E "s/^[[:space:]]*${name}=//; s/[[:space:]]+\$//") || return 1
 	[ -n "$v" ] || return 1
 	printf '%s\n' "$v"

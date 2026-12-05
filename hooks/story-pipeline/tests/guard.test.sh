@@ -45,6 +45,20 @@ eq "push main denied" deny "$(dec "$(run "git push origin main" "$app")")"
 eq "push second protected branch denied" deny "$(dec "$(run "git -C $app push origin HEAD:develop" /tmp)")"
 eq "push feature branch allowed" "" "$(run "git push -u origin feat/1-x" "$app")"
 eq "push main-like name allowed" "" "$(run "git push origin main-fix" "$app")"
+pp=$(mkrepo git@github.com:example/app.git); git -C "$pp" branch -qM main
+eq "bare push on main denied" deny "$(dec "$(run "git push" "$pp")")"
+eq "push origin on main denied" deny "$(dec "$(run "git push origin" "$pp")")"
+eq "push -u origin HEAD on main denied" deny "$(dec "$(run "git push -u origin HEAD" "$pp")")"
+eq "bare -C push on main denied" deny "$(dec "$(run "git -C $pp push" /tmp)")"
+eq "git -c x=y clean -fdx denied" deny "$(dec "$(run "git -c core.x=y clean -fdx" "$app")")"
+eq "commit message mentioning git clean -x allowed" "" "$(run 'git commit -m "docs: avoid git clean -x"' "$app")"
+eq "force push +main denied" deny "$(dec "$(run "git push -f origin +main" "$app")")"
+eq "force push +refs/heads/main denied" deny "$(dec "$(run "git push origin +refs/heads/main" "$app")")"
+eq "tags-only push on main allowed" "" "$(run "git push origin --tags" "$pp")"
+eq "--follow-tags on main denied" deny "$(dec "$(run "git push --follow-tags" "$pp")")"
+git -C "$pp" switch -qc feat/2-y
+eq "bare push on a feature branch allowed" "" "$(run "git push" "$pp")"
+eq "HEAD:feature from a feature branch allowed" "" "$(run "git push origin HEAD:feat/2-y" "$pp")"
 
 # --- SP_GUARD_DENY: anywhere in a configured checkout ---
 eq "terraform apply denied" deny "$(dec "$(run "terraform apply" "$app")")"
@@ -71,7 +85,7 @@ eq "install in -r<n> worktree denied" deny "$(dec "$(run "pnpm install" "$tr")")
 eq "cd taskwt && install denied from elsewhere" deny "$(dec "$(run "cd $tw && pnpm install" /tmp)")"
 eq "install after ; denied" deny "$(dec "$(run "echo a; npm install" "$tw")")"
 ok "task message says blocked and names run.sh" bash -c 'grep -q "status: blocked" <<<"$1" && grep -q "run.sh -C" <<<"$1"' _ "$(run "pnpm install" "$tw")"
-for c in "pnpm exec eslint x" "pnpm -s typecheck" "yarn test" "pnpm exec prettier --check install.ts" "dotnet build" "dotnet test"; do
+for c in "pnpm exec eslint x" "pnpm -s typecheck" "yarn test" "pnpm exec prettier --check install.ts" "dotnet build" "dotnet test" 'pnpm exec vitest run src/cart.test.ts -t "can add items"' "command -v yarn"; do
 	eq "$c allowed" "" "$(run "$c" "$tw")"
 done
 eq "run.sh install allowed (the lead)" "" "$(run "$here/../run.sh -C $tw install" /tmp)"

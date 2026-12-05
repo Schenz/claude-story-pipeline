@@ -34,13 +34,13 @@ team owns. Those always escalate, whatever the agents find.
   - **Round 1:** a `general-purpose` proposer, then a fresh `general-purpose` challenger.
   - **Round 2** (only if the challenger countered): SendMessage the counter to the proposer, which revises or rebuts
     with new evidence. Then SendMessage the revision to the same challenger, which concedes or counters.
-- Agents here are read-only and carry no `SP_*` markers, so the SubagentStop hook never verifies them. That's
+- Agents here are read-only and carry no `SP_WORKTREE` marker (an `SP_HOME` line alone is fine), so the SubagentStop hook never verifies them. That's
   intended: they don't queue behind heavy checks.
 
 ### Proposer prompt
 
 ```
-You are the proposer for one open item on <owner/repo> story #<N>. Read-only: don't edit files, commit, or write
+You are the proposer for one open item on <gh repo> story #<N>. Read-only: don't edit files, commit, or write
 to GitHub.
 
 Story worktree: <abs path>. Use absolute paths and `git -C <path>`. Run checks only through
@@ -69,7 +69,7 @@ Give it the item and the proposal only: the Proposal, Evidence and Cost if wrong
 alternatives and your own view.
 
 ```
-You are the challenger for one open item on <owner/repo> story #<N>. Your job is to break the proposal below, not
+You are the challenger for one open item on <gh repo> story #<N>. Your job is to break the proposal below, not
 to agree with it. Read-only: don't edit files, commit, or write to GitHub.
 
 Story worktree: <abs path>. Use absolute paths and `git -C <path>`. Run checks only through
@@ -118,7 +118,7 @@ has nothing else. Then fix each defect it finds, or record a ruling for why it i
 You are about to build this plan from its text alone. Read it cold and list its defects before anyone starts.
 Read-only: don't edit files, commit, or write to GitHub.
 
-Plan: <abs story worktree>/PLAN.draft.md. Story: <owner/repo> #<N>. Worktree: <abs path> (absolute paths,
+Plan: <abs story worktree>/PLAN.draft.md. Story: <gh repo> #<N>. Worktree: <abs path> (absolute paths,
 `git -C`).
 
 For each T, try to start it and find:
@@ -127,7 +127,8 @@ For each T, try to start it and find:
 - an `interface:` too vague to stub (missing types, return value, or error behavior);
 - a missing `after:` (one T uses another's interface or file), or two Ts in one wave touching the same file;
 - a T that does two things, or a `role:` that doesn't match its files (each file's project is
-  `run.sh -C <worktree> owner <files>`; a T's files should all belong to its `role:` project, or it's `doc`);
+  `<sp home>/hooks/story-pipeline/run.sh -C <worktree> owner <files>`; a T's code files should all belong to its
+  `role:` project, or it's `doc`; a `-` for a non-code file under the role's project dir is fine);
 - a Verify step that can't be run, or a Rollback that doesn't undo the change;
 - a Global Constraint a T breaks, a Review Focus item nothing tests, or a Ruling the tasks don't follow.
 

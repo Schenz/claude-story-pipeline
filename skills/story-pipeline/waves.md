@@ -43,7 +43,7 @@ T starts only after every task in its `after:` is merged into the story branch.
    command (a doc T needs no install):
 
    ```bash
-   <sp home>/hooks/story-pipeline/run.sh -C <wt> install <project> > "${TMPDIR:-/tmp}/sp-install-<wt name>.log" 2>&1
+   <sp home>/hooks/story-pipeline/run.sh -C <wt> install <project> > "${TMPDIR:-/tmp}/sp-install-<story-slug>--t<n>.log" 2>&1
    ```
 
    Each completion notice carries that install's exit code; dispatch the wave once all of them are in.
@@ -73,7 +73,8 @@ SP_CRITERION_TESTS=<repo-relative test path>,<repo-relative test path>
   ignores it; agents without the other markers (the reviewer) get it too.
 - The hook reads the first occurrence of each marker in the agent's first message. Never quote another task's markers
   in a prompt body.
-- Agents without markers (researchers, challengers, reviewers, the finding verifier) are never verified by the hook.
+- Agents without an `SP_WORKTREE` marker (researchers, challengers, reviewers, the finding verifier) are never
+  verified by the hook.
   That's intended.
 - The hook's notes (`skipped …`, `gave up after 3 blocked stops`) reach the user, not you. You read its verdict file
   instead, before accepting a phase (section 4, which also covers a verdict that isn't written yet).
@@ -88,10 +89,11 @@ relevant rulings.
 |---|---|
 | a project with `red=1` | **red:** `sp-qa` creates stubs for the new symbols in `interface:` and the failing tests, then commits. **green and refactor:** one dispatch of the project's `agent=`, told the given tests and the red commit SHA; it commits after green and again after refactor |
 | a project with `red=0` | one dispatch of the project's `agent=` in build mode: its own test-first loop, no red (infra, where a stub in a stack breaks every synth test, or a stack with no red adapter yet) |
-| `doc` | a `general-purpose` agent with the doc conventions, asked for the `sp-result` block with `phase: green`: name `<sp home>/skills/story-pipeline/result-block.md` as its format and paste that file's template inline in the dispatch (unlike the role agents, it has no copy); or you. No red |
+| `doc` | a `general-purpose` agent with the doc conventions, asked for the `sp-result` block with `phase: build`: name `<sp home>/skills/story-pipeline/result-block.md` as its format and paste that file's template inline in the dispatch (unlike the role agents, it has no copy); or you. No red |
 
-A project's `agent=` must exist as `<agent>.md` in `<sp home>/agents/`, the repo's `.claude/agents/` or
-`~/.claude/agents/`. If it doesn't, stop at G1 and say so: the plan can't be built.
+A project's `agent=` must be an agent Claude Code loaded for this session: `<agent>.md` in `~/.claude/agents/`, or in
+the repo's `.claude/agents/` in a project install (a user install starts outside the repo, so the repo's agents
+are not loaded). If it isn't, stop at G1 and say so: the plan can't be built.
 
 - **Parallel:** dispatch the wave's reds, builds and doc Ts in **one** message (several Agent calls). Then each task
   advances on its own: when a red is accepted, dispatch its green. Greens that become ready together go in one
@@ -105,7 +107,7 @@ A project's `agent=` must exist as `<agent>.md` in `<sp home>/agents/`, the repo
   - the union of `commits:` over the T's blocks after its current `base:` line (this one included, `(old)` ones
     left out) equals `git -C <wt> log --format=%H <base>..HEAD`;
   - for red, every path in `SP_CRITERION_TESTS` is listed in `tests:` as `criterion`;
-  - for green and refactor, `git -C <wt> diff --name-only <red sha>..HEAD -- <criterion tests>` prints nothing
+  - for green and refactor (`red=1` projects only), `git -C <wt> diff --name-only <red sha>..HEAD -- <criterion tests>` prints nothing
     (`<red sha>`: the last commit of the accepted red block; `<base>` for a green-only reopen). Only a red re-run
     after `test-wrong` may change them;
   - the hook's verdict allows it. It's `${TMPDIR:-/tmp}/sp-verify/agent-<agentId>.verdict` (the agentId is in the
@@ -113,7 +115,7 @@ A project's `agent=` must exist as `<agent>.md` in `<sp home>/agents/`, the repo
 
     **The report can arrive before the verdict.** The hook runs after the agent's report reaches you, and the later
     "agent finished" notification doesn't start a turn. So, for an agent whose report has arrived, read the verdict
-    with `<sp home>/hooks/story-pipeline/await-verdict.sh <agentId> 0` in the same status call as the commit check. It
+    with `<sp home>/hooks/story-pipeline/await-verdict.sh <agentId> 0` in the same status message as the commit check. It
     prints the verdict only if it's newer than the agent's last report (and the agent hasn't been resumed since), and
     `verdict: timeout` at once otherwise. On `timeout`, run `<sp home>/hooks/story-pipeline/await-verdict.sh <agentId>`
     with `run_in_background` and end the turn; its exit wakes you. One waiter per report, never a poll of your own.
@@ -155,7 +157,9 @@ A project's `agent=` must exist as `<agent>.md` in `<sp home>/agents/`, the repo
   That counts as a fix round.
 - **`status: blocked`:** give it what `notes:` says is missing, and re-dispatch the same phase. That counts as a fix
   round. If what's missing is a dependency, you add it in the story worktree first (it's a plan change: log a ruling),
-  merge or rebase it into the task's attempt, and reinstall.
+  then start a new attempt from the updated story HEAD (a new `base:`, earlier blocks `(old)`, as in "New base, old
+  blocks"), install it, and re-dispatch the phase. Don't merge or rebase into the old attempt: the acceptance union
+  would never match its log again.
 - **A doc T you do yourself** has no result block and no SubagentStop verification. Commit it, run the docs gate
   (section 5) in `<wt>` with the T's base yourself. Then paste a `lead: <full commit sha>` line plus the gate output
   under the T, in place of a block. The `lead:` SHA counts in the union like a block's `commits:`.
@@ -186,8 +190,10 @@ A project's `agent=` must exist as `<agent>.md` in `<sp home>/agents/`, the repo
 
    ```bash
    <sp home>/hooks/story-pipeline/run.sh -C <story> integrate <wave base> > "${TMPDIR:-/tmp}/sp-check-<story-slug>.log" 2>&1
-   echo "exit $?"
    ```
+
+   Its exit code is the one in the completion notice (a later `echo $?` runs in a new shell and always says 0). The
+   log ends with `== integrate passed` when it passed.
 
    It runs each touched project's full check (any changed file under the project's dir counts, so JSON, SQL, YAML
    and config changes do too), and the docs gate on changed `.md` files: relative links, `SP_EXTRA_CHECK_CMD`, and
@@ -202,9 +208,10 @@ A project's `agent=` must exist as `<agent>.md` in `<sp home>/agents/`, the repo
      - It fails again, and neither the file nor any file it imports is in the wave's changed list: log
        `pre-existing: <file>`, go on as if it passed, and list it at G3.
      - Otherwise it's a fix round, as below.
-   - Any other failure goes to the task it traces to, as a fix round. If it comes from the combination of tasks,
-     dispatch the failing project's `agent=` on `<story>` with `SP_WORKTREE=<story>`, `SP_BASE=<wave base>`,
-     `SP_MODE=green`.
+   - Any other failure goes to the task it traces to, as a fix round. If it comes from the combination of tasks, add
+     a **fix T** (a plan change: log a ruling): `role:` the failing project, `after:` the merged Ts, the failure
+     output as its finding, a task worktree from the story HEAD, and the normal phases and acceptance. It runs as a
+     one-task wave, and integration runs again after it merges. Never dispatch an agent on `<story>` itself.
    - When every part passes, run `echo SP_STORY_BASE=$(git -C <story> rev-parse HEAD)` via Bash again. Your own Stop
      hook then checks only what changed after this verified point.
 6. Stage files by name, never `git add -A` or `.`. The guard's staged-draft check reads the checkout named in

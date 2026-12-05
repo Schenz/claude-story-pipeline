@@ -28,10 +28,11 @@ project needs its test runner to write the **contract JSON** below.
 
 - One `testResults` entry per test file. `name` is the file's absolute path; the hook matches criterion tests
   (repo-relative) as a suffix of it.
-- `message` non-empty, or `status: "failed"` with no `assertionResults`, means the file failed to load: always the
-  wrong reason.
-- For each failed assertion, the **first line** of `failureMessages[0]` is judged. It's the right reason if it matches
-  `AssertionError|expected .+ to |not implemented`, or the project's `RED_REASON_REGEX`.
+- A file with `status: "failed"` and no failed assertion in it failed to load (`message` says why): always the wrong
+  reason. A `message` next to failed assertions is fine (Jest repeats the failures there).
+- For each failed assertion, the **first line** of `failureMessages[0]` is judged, with terminal colors stripped. It's
+  the right reason if it matches `AssertionError|expected .+ to |expect\(|not implemented`, or the project's
+  `RED_REASON_REGEX`.
 - Any other test file in the report that failed means "existing tests must stay green".
 
 This is exactly what vitest (`--reporter=json --outputFile.json=<file>`) and Jest (`--json --outputFile=<file>`)
@@ -80,19 +81,20 @@ class and name criterion tests by their class file. A build failure produces no 
 not run" with the build output, which is the right outcome.
 
 **Wiring an adapter.** `TEST_JSON_ARGS` is inserted between the command and the files, so let the adapter script take
-the report path as an optional first argument:
+an optional `--report <path>` first:
 
 ```bash
 sp_project api src/Api csharp
 SP_API_RED=1
 SP_API_TEST_RELATED_CMD="bash ../../scripts/dotnet-tests.sh"   # relative to the project dir
-SP_API_TEST_JSON_ARGS="{json}"
+SP_API_TEST_JSON_ARGS="--report {json}"
 SP_API_RED_REASON_REGEX='Assert\.|Expected|NotImplementedException|not implemented'
 ```
 
 Green mode runs `bash ../../scripts/dotnet-tests.sh <files>`; red mode runs
-`bash ../../scripts/dotnet-tests.sh /tmp/xyz.json <files>`. The script checks whether `$1` ends in `.json`. If it
-does, it runs `dotnet test --logger "trx;LogFileName=r.trx" --results-directory <tmp>`, converts the TRX to the
+`bash ../../scripts/dotnet-tests.sh --report <temp file> <files>` (the temp file has no `.json` suffix, so test for
+the flag, not the extension). The script checks whether `$1` is `--report`. If it is, it takes the path from `$2` and
+runs `dotnet test --logger "trx;LogFileName=r.trx" --results-directory <tmp>`, converts the TRX to the
 contract at that path, and exits with `dotnet test`'s status. Otherwise it just runs the tests.
 
 ### pytest
@@ -110,7 +112,8 @@ Collect `Output` lines per test, and map tests to files with `go test -list` or 
 
 ## Try it
 
-From a scratch branch in the clone, with a criterion test you just wrote:
+From a scratch branch in the clone, with a criterion test you just wrote and committed on its own (the check covers
+everything since `HEAD~1`, and red mode still runs format, lint and typecheck on it, so it must be clean for those):
 
 ```bash
 echo '{"cwd":"/tmp","session_id":"try"}' | SP_VERIFY_ROOT="$PWD" SP_VERIFY_BASE=$(git rev-parse HEAD~1) \

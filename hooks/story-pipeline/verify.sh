@@ -9,7 +9,8 @@
 #   TEST_RELATED_CMD on the changed files (in red mode, its JSON report is judged by redcheck.py)
 # Repo-wide: SP_EXTRA_CHECK_CMD once if anything checkable changed; Markdown: relative links resolve, and no personal
 # names in issue-mirrored files (SP_MIRRORED_REGEX). CI stays the full gate.
-# It gives up after 3 blocked stops per session (or per agent) and says so, rather than looping.
+# It gives up after 3 blocked stops in a row (one chain of stop_hook_active continuations) and says so, rather than
+# looping; the next fresh stop checks again.
 # Disable it in /hooks, or set SP_VERIFY_OFF=1 in the environment.
 # Optional overrides (all unset = the behavior above; the SubagentStop wrapper sets them from transcript markers):
 #   SP_VERIFY_ROOT      checkout to verify instead of cwd (must still be a configured checkout)
@@ -61,6 +62,9 @@ note() { jq -n --arg m "$1" '{systemMessage: $m}'; exit 0; }
 verdict() { printf '%s\n' "$1" >"$SP_STATE/$key.verdict" 2>/dev/null || true; }
 csv() { local IFS=,; printf '%s' "$*"; }
 
+# The counter covers one chain of blocked stops: Claude Code sets stop_hook_active while it continues because of a
+# block, so a stop without it (the next turn, a resumed agent, a manual run) starts the count again.
+[ "$(jq -r '.stop_hook_active // false' <<<"$input")" = true ] || rm -f "$SP_STATE/$key.blocks"
 blocks=$(cat "$SP_STATE/$key.blocks" 2>/dev/null || echo 0)
 if [ "$blocks" -ge 3 ]; then
 	case "$key" in agent-*) who="for this agent" ;; *) who="in this session" ;; esac
@@ -80,7 +84,7 @@ if [ -z "$base" ] || ! git cat-file -e "$base" 2>/dev/null; then
 	fi
 fi
 
-mapfile -t changed < <({ git diff --name-only "$base" -- 2>/dev/null; git ls-files --others --exclude-standard; } | sort -u)
+mapfile -t changed < <({ git -c core.quotePath=false diff --name-only "$base" -- 2>/dev/null; git -c core.quotePath=false ls-files --others --exclude-standard; } | sort -u)
 md=(); declare -A code=()
 for f in "${changed[@]}"; do
 	[ -f "$f" ] || continue
@@ -122,10 +126,19 @@ hv() {
 	[ $hv_rc -eq 124 ] && hv_out="${hv_out}"$'\n'"(timed out after ${cap}s)"
 	return 0
 }
-# light <dir> <command string> [args...]
-light() { local d=$1 c=$2; shift 2; (cd "$d" && timeout 120 bash -c "$c \"\$@\"" _ "$@" 2>&1); }
+# light <label> <failure heading> <dir> <command string> [args...]: a light check, at most 120 s and never past what's
+# left of the hook budget (SP_VERIFY_DEADLINE plus 25 s, still under the hook's 600 s), so a slow heavy check before it
+# can't push the hook into being killed with no verdict. With no time left it's skipped, like a heavy check.
+light() {
+	local label=$1 msg=$2 d=$3 c=$4 t out; shift 4
+	t=$((deadline + 25 - SECONDS)); [ "$t" -gt 120 ] && t=120
+	if [ "$t" -le 0 ]; then skipped+=("$label"); skip_reason+=("time budget used up"); return; fi
+	out=$(cd "$d" && timeout "$t" bash -c "$c \"\$@\"" _ "$@" 2>&1 </dev/null) || add_fail "$msg" "$out"
+	ran+=("$label")
+}
 fails=""; ran=()
-add_fail() { fails="${fails}\n## $1\n$(printf '%s' "$2" | tail_out)\n"; }
+nl=$'\n'
+add_fail() { fails="${fails}${nl}## $1${nl}$(printf '%s' "$2" | tail_out)${nl}"; }
 for c in "${orphan[@]}"; do add_fail "Red phase not proven" "criterion test $c is not in any project"; done
 if [ "${SP_VERIFY_MODE:-}" = red ] && [ ${#code[@]} -gt 0 ] && [ -z "${SP_VERIFY_CRITERION:-}" ]; then
 	add_fail "Red phase not proven" "red mode without criterion tests"
@@ -149,13 +162,10 @@ for p in $SP_PROJECTS; do
 	fi
 
 	if [ -n "$fmt" ]; then
-		out=$(light "$pd" "$fmt" "${files[@]}") || add_fail "$p: formatting failed ($fmt on the changed files).$(fx=$(sp_get "$p" FORMAT_FIX_CMD); [ -n "$fx" ] && printf ' Fix with `%s <files>` in %s/.' "$fx" "$d")" "$out"
-		ran+=("$p format")
+		light "$p format" "$p: formatting failed ($fmt on the changed files).$(fx=$(sp_get "$p" FORMAT_FIX_CMD); [ -n "$fx" ] && printf ' Fix with `%s <files>` in %s/.' "$fx" "$d")" \
+			"$pd" "$fmt" "${files[@]}"
 	fi
-	if [ -n "$lint" ]; then
-		out=$(light "$pd" "$lint" "${files[@]}") || add_fail "$p: lint failed ($lint on the changed files)" "$out"
-		ran+=("$p lint")
-	fi
+	[ -n "$lint" ] && light "$p lint" "$p: lint failed ($lint on the changed files)" "$pd" "$lint" "${files[@]}"
 	if [ -n "$tc" ]; then
 		hv "$p typecheck" "$pd" "$tc"
 		if [ $hv_rc -ne 75 ]; then
@@ -165,7 +175,7 @@ for p in $SP_PROJECTS; do
 	fi
 	[ -n "$tr_cmd" ] || continue
 	case "$root" in */.claude/worktrees/*)
-		fails="${fails}\n## $p: tests not run\nThis worktree is nested inside the primary clone, where compilers and test runners read the outer clone's config. Move it with \`git worktree move <path> ${SP_WORKTREES_ROOT:-<clone>.worktrees}/<name>\` and reinstall.\n"
+		fails="${fails}${nl}## $p: tests not run${nl}This worktree is nested inside the primary clone, where compilers and test runners read the outer clone's config. Move it with \`git worktree move <path> ${SP_WORKTREES_ROOT:-<clone>.worktrees}/<name>\` and reinstall.${nl}"
 		continue ;;
 	esac
 	[ -z "$pre" ] || (cd "$pd" && timeout 120 bash -c "$pre") >/dev/null 2>&1 || true
@@ -201,8 +211,7 @@ for p in "${!crit[@]}"; do
 done
 
 if [ -n "$SP_EXTRA_CHECK_CMD" ]; then
-	out=$(light "$root" "$SP_EXTRA_CHECK_CMD") || add_fail "Extra check failed ($SP_EXTRA_CHECK_CMD)" "$out"
-	ran+=(extra)
+	light extra "Extra check failed ($SP_EXTRA_CHECK_CMD)" "$root" "$SP_EXTRA_CHECK_CMD"
 fi
 
 if [ ${#md[@]} -gt 0 ]; then
@@ -232,10 +241,10 @@ if [ -z "$fails" ]; then
 	verdict passed
 	note "sp-verify passed: ${passed:-nothing to check}."
 fi
-[ -n "$skipmsg" ] && fails="${fails}\n## $skipmsg\n"
+[ -n "$skipmsg" ] && fails="${fails}${nl}## $skipmsg${nl}"
 
 echo $((blocks + 1)) > "$SP_STATE/$key.blocks"
 verdict blocked
-reason=$(printf 'sp-verify: checks failed for the files changed this session. Fix the following, then finish again:\n%b' "$fails")
+reason=$(printf 'sp-verify: checks failed for the files changed this session. Fix the following, then finish again:\n%s' "$fails")
 jq -n --arg r "$reason" '{decision: "block", reason: $r}'
 exit 0

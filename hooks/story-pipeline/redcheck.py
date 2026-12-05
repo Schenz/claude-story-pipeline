@@ -17,11 +17,12 @@ import re
 import sys
 
 # Assertion failures (vitest, Jest, chai, node:assert) and the stubs' "not implemented".
-RIGHT = re.compile(r"AssertionError|expected .+ to |not implemented")
+RIGHT = re.compile(r"AssertionError|expected .+ to |expect\(|not implemented")
+ANSI = re.compile(r"\x1b\[[0-9;]*m")  # Jest colors its messages unless run with --no-color
 
 
 def first_line(s):
-    s = (s or "").strip()
+    s = ANSI.sub("", s or "").strip()
     return s.splitlines()[0] if s else ""
 
 
@@ -58,7 +59,10 @@ def main():
                 if x.get("status") == "failed"]
 
     def suite_error(r):
-        return r.get("status") == "failed" and (bool(first_line(r.get("message"))) or not r.get("assertionResults"))
+        # A load error is a failed file with no failed test in it. Jest also fills `message` with the failures of a
+        # file that loaded fine, so a message alongside failed tests isn't one.
+        return (r.get("status") == "failed" and not failed_msgs(r)
+                and (bool(first_line(r.get("message"))) or not r.get("assertionResults")))
 
     for f in crit:
         rs = [r for r in results if matches(r.get("name", ""), f)]

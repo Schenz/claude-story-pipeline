@@ -49,4 +49,11 @@ err=$(SP_HEAVY_WAIT=1 "$H" true 2>&1); rc=$?
 eq "unopenable lock: status 75" 75 "$rc"
 ok "unopenable lock: message" grep -q 'cannot open lock' <<<"$err"
 
+# A daemon the command leaves behind (a compiler server) must not keep the slot.
+fresh
+"$H" sh -c "sleep 30 & echo \$! >'$SP_STATE/daemon.pid'"; eq "command with a leftover daemon: exit 0" 0 $?
+SP_HEAVY_WAIT=1 "$H" --both true 2>/dev/null; eq "leftover daemon holds no slot" 0 $?
+kill "$(cat "$SP_STATE/daemon.pid")" 2>/dev/null
+"$H" sh -c 'read -r x; [ -z "$x" ]' <<<"from stdin"; eq "command gets no stdin" 0 $?
+
 summary

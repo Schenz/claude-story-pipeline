@@ -17,7 +17,8 @@ tp=$(compgen -G "$projects/*/*/subagents/agent-$id.jsonl" | head -1)
 [ -n "$tp" ] || { echo "await-verdict: no transcript for agent $id under $projects"; exit 2; }
 # Prints "<true if the agent has spoken since its last hand-back, i.e. the lead resumed it> <that hand-back's timestamp>".
 handback() {
-	jq -rn 'reduce (inputs | select(.type == "assistant")) as $r ({hb: "", after: false};
+	# Line by line (`fromjson?`), so the half-written last line of a live transcript is skipped, not fatal.
+	jq -Rrn 'reduce (inputs | fromjson? | select(type == "object" and .type == "assistant")) as $r ({hb: "", after: false};
 		if any($r.message.content[]?; .type == "tool_use" and .name == "SubagentHandback")
 		then {hb: $r.timestamp, after: false} else .after = (.hb != "") end) | "\(.after) \(.hb)"' "$tp" 2>/dev/null
 }

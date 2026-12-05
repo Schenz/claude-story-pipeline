@@ -1,7 +1,8 @@
 # Tailoring the template to a repository
 
-The core is stack-neutral. After `install.sh`, the pipeline knows nothing about your repo: the hooks check only Markdown
-links, and every task would go to the generic `sp-developer`. This guide turns it into a pipeline for one
+The core is stack-neutral. After `install.sh`, the pipeline knows nothing about your repo: the hooks don't act
+until `SP_REPO_PATTERN` matches it, then the verifier checks only links to `.md` files until you declare projects,
+and every task would go to the generic `sp-developer`. This guide turns it into a pipeline for one
 repository. Do the steps in order; each one ends with a check you can run.
 
 Paths below are for a user install (`~/.claude/...`). For a project install, read them as `<repo>/.claude/...`, and
@@ -94,7 +95,8 @@ The skill and agents read the repo's `CLAUDE.md` first and follow it over their 
 not in the template: architecture boundaries, naming, file headers, where docs and decision records live, the merge
 method (squash or merge), whether the team self-merges, anything a reviewer would otherwise have to say twice.
 Mirrored docs (a file per ask that matches an issue body) also need `SP_MIRRORED_REGEX` and a local
-`mirrored-names.txt` (see `config.example.sh`).
+`mirrored-names.txt`: copy `mirrored-names.example.txt` beside it and add one name pattern per line (see
+`config.example.sh`).
 
 ## 7. Try it
 

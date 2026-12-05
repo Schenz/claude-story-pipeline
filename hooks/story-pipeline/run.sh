@@ -29,7 +29,7 @@ set -uo pipefail
 dir=$PWD
 if [ "${1:-}" = -C ]; then dir=${2:-}; shift 2 || true; fi
 check=${1:-}; shift || true
-[ -n "$check" ] || { sed -n '2,26p' "$0" | sed 's/^# \{0,1\}//'; exit 64; }
+[ -n "$check" ] || { sed -n '2,25p' "$0" | sed 's/^# \{0,1\}//'; exit 64; }
 sp_use "$dir" || { echo "run.sh: $dir is not inside a checkout matching SP_REPO_PATTERN (see config.sh)" >&2; exit 2; }
 cd "$SP_ROOT" || exit 2
 
@@ -52,10 +52,10 @@ exec_in() {
 			heavy) "$heavy" bash -c "$c \"\$@\"" _ "${rel[@]}" ;;
 			both) "$heavy" --both bash -c "$c \"\$@\"" _ "${rel[@]}" ;;
 		esac
-	)
+	) </dev/null # checks never read stdin; the loops that feed project names on it must keep them
 	r=$?; acc $r; return $r
 }
-pre_test() { local c; c=$(sp_get "$1" PRE_TEST_CMD); [ -z "$c" ] || (cd "$SP_ROOT/$(sp_get "$1" DIR)" && bash -c "$c") >/dev/null 2>&1 || true; }
+pre_test() { local c; c=$(sp_get "$1" PRE_TEST_CMD); [ -z "$c" ] || (cd "$SP_ROOT/$(sp_get "$1" DIR)" && bash -c "$c") </dev/null >/dev/null 2>&1 || true; }
 projects_or_all() { if [ $# -gt 0 ]; then printf '%s\n' "$@"; else printf '%s\n' $SP_PROJECTS; fi; }
 need_projects() { [ -n "$SP_PROJECTS" ] || { echo "run.sh: no projects declared in config.sh (sp_project <name> <dir> [preset])" >&2; exit 0; }; }
 known() { [[ " $SP_PROJECTS " == *" $1 "* ]] || { echo "run.sh: unknown project '$1' (projects: ${SP_PROJECTS:-none})" >&2; exit 64; }; }
@@ -82,7 +82,7 @@ docs_gate() {
 		out=$(python3 -I "$SP_HOOKS_DIR/linkcheck.py" "${md[@]}")
 		[ -n "$out" ] && { printf 'Broken relative Markdown links:\n%s\n' "$out"; r=1; }
 	fi
-	if [ -n "$SP_EXTRA_CHECK_CMD" ]; then bash -c "$SP_EXTRA_CHECK_CMD" || r=1; fi
+	if [ -n "$SP_EXTRA_CHECK_CMD" ]; then bash -c "$SP_EXTRA_CHECK_CMD" </dev/null || r=1; fi
 	[ -n "$SP_MIRRORED_REGEX" ] && for f in "${md[@]}"; do printf '%s' "$f" | grep -qE -- "$SP_MIRRORED_REGEX" && mir+=("$f"); done
 	if [ ${#mir[@]} -gt 0 ] && [ -f "$SP_NAMES_FILE" ]; then
 		out=$(grep -H -n -E -f <(grep -v -E '^\s*(#|$)' "$SP_NAMES_FILE") "${mir[@]}" || true)
@@ -115,7 +115,7 @@ case "$check" in
 	integrate)
 		base=${1:-}; [ -n "$base" ] || { echo "usage: run.sh integrate <base>" >&2; exit 64; }
 		git cat-file -e "$base^{commit}" 2>/dev/null || { echo "run.sh: integrate: $base is not a commit" >&2; exit 64; }
-		mapfile -t changed < <(git diff --name-only "$base" HEAD --)
+		mapfile -t changed < <(git -c core.quotePath=false diff --name-only "$base" HEAD --)
 		md=(); declare -A touched=() code=()
 		for f in "${changed[@]}"; do
 			[ -f "$f" ] || continue

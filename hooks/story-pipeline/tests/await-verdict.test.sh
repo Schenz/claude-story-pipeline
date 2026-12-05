@@ -98,4 +98,12 @@ out=$(run); rc=$?
 ok "no args: usage" grep -q '^await-verdict: usage' <<<"$out"
 eq "no args: exit" 2 $rc
 
+# A half-written last line (the agent's transcript is still being appended to) is skipped.
+P=$(mk); ST=$(mk); tr "$P" ah 2026-12-04T20:35:05.000Z
+printf '{"type":"user","message":{"ro' >>"$P/proj/sess/subagents/agent-ah.jsonl"
+echo passed >"$ST/agent-ah.verdict"; touch -d 2026-12-04T20:38:28Z "$ST/agent-ah.verdict"
+out=$(run ah 5); rc=$?
+eq "truncated last line: stdout" "verdict: passed" "$out"
+eq "truncated last line: exit" 0 $rc
+
 summary

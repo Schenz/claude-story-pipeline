@@ -82,7 +82,8 @@ Neither overwrites a changed file unless `--force` (which keeps a `.bak`).
 - **Project install:** the hooks are merged into the repo's `.claude/settings.json` for you. Follow
   [docs/team-install.md](docs/team-install.md), then tailoring.md, then commit `.claude/` in a PR.
 
-Until you declare a project in `config.sh`, the hooks check only Markdown. The docs write paths as `~/.claude/...`;
+Until `SP_REPO_PATTERN` in `config.sh` matches your repo, only `single-command.py` acts; with no project declared, the
+verifier checks only links to `.md` files (plus `SP_EXTRA_CHECK_CMD`). The docs write paths as `~/.claude/...`;
 in a project install, read them as `<repo>/.claude/...`.
 
 ### Recommended: a 1-hour prompt cache for the lead
@@ -146,8 +147,9 @@ Turn the verifier off for a session with `SP_VERIFY_OFF=1`, or any hook with `/h
 | `verify-subagent.sh` | SubagentStop | reads the `SP_*` marker lines at the top of a build agent's prompt and runs `verify.sh` on its worktree; other agents are skipped |
 
 Each run writes a one-line verdict (`passed`, `skipped:<checks>`, `blocked`, `gave-up`) to
-`$TMPDIR/sp-verify/<key>.verdict`; the lead reads it before accepting a phase. After 3 blocked stops for one session
-or agent, the verifier gives up and says so rather than looping. Heavy checks share `SP_HEAVY_SLOTS` memory slots
+`$TMPDIR/sp-verify/<key>.verdict`; the lead reads it before accepting a phase. After 3 blocked stops in a row,
+the verifier gives up and says so rather than looping; the next fresh stop (a new turn, a resumed agent) checks
+again. Heavy checks share `SP_HEAVY_SLOTS` memory slots
 across every session and agent (`heavy.sh`).
 
 ## Naming: the `SP` prefix
@@ -175,7 +177,7 @@ The skill and the hooks directory keep the full name (`story-pipeline`). Use the
 - **One command per Bash call, everywhere.** `single-command.py` isn't scoped to configured repos: with a user
   install it applies to every session you run. That's the point (each call can auto-approve), but if you don't want
   it somewhere, drop its entry from `settings.json`. A denied call says what to split.
-- **Guard patterns match text.** `echo "pnpm install"` in a task worktree is refused too. The deny message names the
+- **Guard patterns match text.** `echo pnpm install` in a task worktree is refused too. The deny message names the
   command; tighten the pattern in `config.sh` if a false denial gets in the way.
 
 ## Developing

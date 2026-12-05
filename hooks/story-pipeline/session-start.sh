@@ -6,5 +6,9 @@ set -uo pipefail
 input=$(cat)
 cwd=$(jq -r '.cwd // empty' <<<"$input"); sid=$(jq -r '.session_id // "nosession"' <<<"$input")
 sp_use "${cwd:-$PWD}" || exit 0
-git -C "$SP_ROOT" rev-parse HEAD > "$SP_STATE/$(sp_key "$sid" "$SP_ROOT").head" 2>/dev/null
+f="$SP_STATE/$(sp_key "$sid" "$SP_ROOT").head"
+# SessionStart also fires on resume and after a compaction, with the same session id: keep the first baseline, or
+# work committed before the compaction would never be checked.
+case "$(jq -r '.source // "startup"' <<<"$input")" in startup | clear) ;; *) [ -s "$f" ] && exit 0 ;; esac
+git -C "$SP_ROOT" rev-parse HEAD >"$f" 2>/dev/null
 exit 0

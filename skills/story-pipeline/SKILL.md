@@ -22,8 +22,14 @@ same copy as the hooks.
 
 Everything project-specific comes from the hooks' config, `<sp home>/hooks/story-pipeline/config.sh` (plus
 `config.local.sh` beside it, if present). Read it once at intake with `RUN -C <primary clone> show` and use the values
-throughout. In a project install the primary clone is the directory you started in; in a user install, take it from
-`SP_PRIMARY_CLONE` in config.sh.
+throughout. Find the primary clone first:
+- **project install:** the directory you started in;
+- **user install:** the directory you started in (the worktrees root) without its `.worktrees` suffix. If that isn't a
+  checkout, ask the user for the path.
+
+Confirm `git -C <primary clone> remote get-url origin` is the issue's repository, then run `RUN -C <primary clone>
+show`. Only that exit 2 means the repo isn't configured. In a user install, `RUN` without `-C` exits 2 because cwd
+isn't a checkout, and that exit means nothing.
 
 | Placeholder | Config value | Meaning |
 |---|---|---|
@@ -32,7 +38,7 @@ throughout. In a project install the primary clone is the directory you started 
 | `<worktrees root>` | `SP_WORKTREES_ROOT` | where story and task worktrees live, a sibling of the clone |
 | `<base branch>` | `SP_BASE_BRANCH` | stories branch from and PR into `origin/<base branch>` |
 | `<knowledge dir>` | `SP_KNOWLEDGE_DIR` | optional knowledge base for `recall` / `compound`; empty = skip those steps |
-| `<role>` | `RUN -C <clone> projects` | the repo's projects: each line's name is a task `role:`, with its developer `agent=` and `red=` (1: red phase) |
+| `<role>` | `RUN -C <primary clone> projects` | the repo's projects: each line's name is a task `role:`, with its developer `agent=` and `red=` (1: red phase) |
 
 `RUN` below is `<sp home>/hooks/story-pipeline/run.sh`. It runs the configured checks (`install`, `typecheck`,
 `test-related`, `test-file`, `full`, `integrate`, `docs`, …; `RUN` alone lists them), sending each file to the
@@ -43,6 +49,9 @@ repo is how to set it up.
 **One command per Bash call**, for you and every agent: a hook refuses `&&`, `;`, newlines between commands and
 heredocs, so each call can auto-approve. Run independent commands as separate calls in one message, and write
 scripts, issue bodies and commit messages to a file with the Write tool (`gh … --body-file`, `git commit -F`).
+
+**Every `gh` command takes `--repo <gh repo>`**, and every `git` command takes `-C <path>`. In a user install your cwd
+isn't a checkout, so neither can work out the repository by itself.
 
 ## The three gates (the only times you stop for the user)
 
@@ -76,9 +85,9 @@ thousand tokens. Spend turns on judgment, not bookkeeping.
   not four.
 - **Don't re-read what you wrote.** Your edit is the current text. Read back only a section you haven't seen since
   it changed, and read that section (`sed -n`), not the whole file.
-- **One status call per wave.** Check every task worktree in the wave (`git log <base>..HEAD`, `status --porcelain`,
-  and, once its agent has reported, its verdict via `await-verdict.sh <agentId> 0`) in one Bash call, not one call
-  per task or per check.
+- **One status message per wave.** Check every task worktree in the wave (`git -C <wt> log <the T's base:>..HEAD`,
+  `git -C <wt> status --porcelain`, and, once its agent has reported, its verdict via `await-verdict.sh <agentId> 0`)
+  in one message: one Bash call per check, all sent together, not spread over several turns.
 - **Never end a turn waiting with nothing running.** Only an agent's report, a finished background command or the
   user starts your next turn. A notification for an agent whose report already arrived doesn't. When you wait on a
   verdict, a waiter must be running (`await-verdict.sh`, [waves.md](waves.md) §4); otherwise the pipeline stalls
@@ -91,6 +100,9 @@ thousand tokens. Spend turns on judgment, not bookkeeping.
   `superpowers:verification-before-completion` (you, before ticking a T and before G3),
   `superpowers:receiving-code-review` (the finding verifier), `superpowers:dispatching-parallel-agents` (research,
   challenge items, waves, the review trio).
+- **Not installed?** If a skill named here isn't available, apply its rule inline (test first and watch it fail;
+  find the root cause before fixing; show the evidence before claiming done; verify each review finding before acting
+  on it) and say so once at G1.
 - **Borrowed, not invoked:** `superpowers:brainstorming` and `superpowers:writing-plans`. Their hard gates ask the
   user, and their default files go into the repo. Their substance is inlined instead: the open-item checklist in
   [challenge.md](challenge.md) and the plan template below.
@@ -120,6 +132,9 @@ act on whatever checkout cwd is in.
 
 Log `intake`.
 
+0. Read `<primary clone>/CLAUDE.md` (and `AGENTS.md`, if there is one). In a user install Claude Code didn't load
+   it, since you started outside the checkout. Its rules beat this file's defaults (merge method, commit format, doc
+   conventions), and every agent you dispatch reads it from its worktree.
 1. Read the issue, its comments and timeline, the parent feature or epic, linked issues and PRs.
    - Find the target date, if the tracker has one (a project field on the issue, then on its parent).
    - Find who's waiting on what.
@@ -131,9 +146,11 @@ Log `intake`.
    - **mixed**: both.
 4. If `<knowledge dir>` is set and you have a `recall` skill, run it on the subject and the likely paths.
 5. **Story worktree:** branch from `origin/<base branch>`.
-   - Branch: `<type>/<story id>-<slug>`, or `<type>/issue-<N>-<slug>`.
-   - Location: `<worktrees root>/<name>`, never under `.claude/worktrees/`, where test runners and the compiler read
-     the primary clone's config.
+   - Branch: `<type>/issue-<N>-<slug>`, where `<type>` is `feat`, `fix`, `docs` or `chore` (or the repo's own
+     convention from `CLAUDE.md`) and `<slug>` is a few words of the title in kebab case. Keep `issue-<N>` in it:
+     resume finds the story by it.
+   - Location: `<worktrees root>/<story-slug>`, where `<story-slug>` is the branch with `/` replaced by `-`. Never
+     under `.claude/worktrees/`, where test runners and the compiler read the primary clone's config.
    - `git -C <primary clone> fetch origin`, then
      `git -C <primary clone> worktree add -b <branch> <path> origin/<base branch>`.
    - For code and mixed stories, start `RUN -C <path> install` there **in the background** (`run_in_background`). It's
@@ -195,7 +212,7 @@ Mark each T as **local** or **outward**. Present as **one** approval request:
 - the rulings, one line each;
 - the escalations, each as a question with its positions and what it changes;
 - the pre-approvals: the intake GitHub writes, **pushing the story branch, opening and updating a draft PR into
-  `<base branch>`**, and **task-worktree cleanup per [waves.md](waves.md) §8**: (a) force-removing merged and recorded
+  `<base branch>`, and marking it ready for review once the build and review are done**, and **task-worktree cleanup per [waves.md](waves.md) §8**: (a) force-removing merged and recorded
   task worktrees and their branches, and (b) plain `worktree remove` of an unmerged attempt after its `wip:` commit,
   branch kept.
 
@@ -269,10 +286,11 @@ The G1 approval is in the plan, so the resumed session doesn't ask again.
 1. **Review trio, in parallel:**
    - `sp-reviewer` (Agent tool, in the background) with the story worktree path, base `origin/<base branch>`, and the
      acceptance criteria. Don't give it your conclusions.
-   - `/code-review` via the Skill tool, effort first: `medium <PR number>`. If no PR exists yet, use
-     `/code-review medium <story worktree path>` (a path target, not a branch name).
-   - **Security review:** a `general-purpose` agent (Agent tool, in the background, no `SP_*` markers, so the hook
-     skips it). Give it the story worktree path and the base as a full SHA
+   - `/code-review` via the Skill tool, effort first, with the story worktree as a path target:
+     `/code-review medium <story worktree path>`. A path works from any cwd; a PR number or branch name resolves
+     against cwd, which in a user install isn't the repo.
+   - **Security review:** a `general-purpose` agent (Agent tool, in the background, no `SP_WORKTREE` marker, so the
+     hook skips it). Give it the story worktree path and the base as a full SHA
      (`git -C <story worktree> merge-base origin/<base branch> HEAD`), and have it read the change with
      `git -C <story worktree> diff <base>..HEAD`. Ask for security findings only, as MUST-FIX / SHOULD-FIX with
      `file:line`. Not `/security-review`: it reviews the session cwd's branch, which isn't the story, and it may
@@ -290,12 +308,13 @@ The G1 approval is in the plan, so the resumed session doesn't ask again.
 
 - Push the branch, then open or update the PR into `<base branch>`. Reference the issue with `Closes #N` when
   `<base branch>` is the repository's default branch (GitHub closes it on merge); otherwise use `Refs #N` and close it
-  by hand in Phase 5. A story with no wave push has no draft PR yet. Mark it ready (`gh pr ready <n>`).
+  by hand in Phase 5. A story with no wave push has no draft PR yet. Mark it ready (`gh pr ready <n> --repo <gh repo>`,
+  pre-approved at G1).
 - Watch CI with a background wait, not a poll. Most of it is already green from the per-wave pushes.
 - List any cut tasks: the evidence, and the criteria now unmet.
 - Invoke `superpowers:verification-before-completion`, then on green plus the user's OK, merge with the repo's merge
   method (squash unless `CLAUDE.md` says otherwise), pinned to the head you verified:
-  `gh pr merge <n> --squash --match-head-commit "$(git -C <story worktree> rev-parse HEAD)"`. Use the full SHA. If the
+  `gh pr merge <n> --repo <gh repo> --squash --match-head-commit <full SHA of the verified HEAD>`. If the
   team doesn't self-merge, hand the PR to its reviewers instead and say so. Log `G3`.
 
 ## Phase 5: Close
@@ -310,11 +329,14 @@ The G1 approval is in the plan, so the resumed session doesn't ask again.
 
 - The plan, with its ticks, result blocks and rulings, lives in `PLAN.draft.md`. To resume ("resume <N>", or a
   pasted reply):
-  1. `echo SP_STORY_WORKTREE=<abs story worktree>` via Bash again, then
+  1. Find the primary clone as at intake (Repository settings), then the story worktree:
+     `git -C <primary clone> worktree list` and pick the one whose branch contains `issue-<N>-` and has no `--t`
+     suffix. Then `echo SP_STORY_WORKTREE=<abs story worktree>` via Bash, and
      `echo SP_STORY_BASE=$(git -C <story worktree> rev-parse HEAD)`.
-  2. Re-read the plan, the issue, and `git -C <story worktree> log origin/<base branch>..HEAD`.
+  2. Read the plan's header, `## Gates` and `## Log` (step 4 says which other sections the build needs), the issue's
+     new comments, and `git -C <story worktree> log origin/<base branch>..HEAD`.
   3. Re-list the live task worktrees with `git -C <story worktree> worktree list`. For each one, match
-     `git -C <task worktree> log --format=%H <base>..HEAD` to the union of `commits:` (and `lead:` SHAs) over the
+     `git -C <task worktree> log --format=%H <the T's base:>..HEAD` to the union of `commits:` (and `lead:` SHAs) over the
      T's blocks after its current `base:` line, leaving out `(old)` ones. The last block whose commits are all present
      is the phase that finished; any extra commits are from an agent that stopped before reporting.
   4. **Right after the G1 handoff** (G1 ticked, no `wave 1 start` logged): for each G1 batch write still marked

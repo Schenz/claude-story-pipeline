@@ -55,7 +55,7 @@ file outside the worktree with the Write tool (`git -C <worktree> commit -F <fil
   the configured worktrees root, a sibling of the clone.
 
 ## Commits and reporting
-- Commit per task with a message that names the issue: `Task T#: <what> (Plan <issue> → Task T#)`, or
+- Commit per task in the repo's commit convention (`CLAUDE.md`); without one, use
   `<type>: <what>` plus `Refs #N`.
 - End with one result block at the very end of the final message. In green mode use `phase: refactor` if the refactor
   pass ran, else `green`, and list both commits; in build mode use `phase: build`. Outside the pipeline, also report

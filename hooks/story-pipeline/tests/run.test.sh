@@ -71,4 +71,10 @@ mkcfg "$cfgd/blank.sh"
 err=$(SP_CONFIG="$cfgd/blank.sh" "$R" -C "$repo" typecheck 2>&1); rc=$?
 eq "blank core: exit 0" 0 $rc
 ok "blank core: says no projects" grep -q 'no projects declared' <<<"$err"
+
+# A command that reads stdin must not eat the list of projects still to run.
+cp "$cfgd/config.sh" "$cfgd/stdin.sh"
+printf '%s\n' "SP_WEB_INSTALL_CMD='cat >/dev/null'" "SP_API_INSTALL_CMD='$(L inst)'" >>"$cfgd/stdin.sh"
+: >"$log"; SP_CONFIG="$cfgd/stdin.sh" "$R" -C "$repo" install
+eq "install: a stdin-reading command doesn't skip the next project" "inst api ;" "$(lines)"
 summary

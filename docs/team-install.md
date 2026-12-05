@@ -34,7 +34,7 @@ It writes:
   agents/sp-qa.md sp-developer.md sp-reviewer.md
   hooks/story-pipeline/
     config.sh                       from the example, with the clone paths commented out; edit and commit it
-    .gitignore                      config.local.sh, mirrored-names.txt, *.bak
+    .gitignore                      config.local.sh, mirrored-names.txt (created once; your edits stay)
     run.sh verify.sh guard.sh ...   the hooks, helpers and presets
 ```
 

@@ -32,7 +32,8 @@ whose `CODE_REGEX` matches it**. So with `web` at `.` and `api` at `src/Api`:
 | `src/Api/appsettings.json` | none (for code checks) | no regex matches; `integrate` still runs `api`'s full check because the file is under its dir |
 | `README.md` | none | Markdown goes to the docs gate instead |
 
-`run.sh -C <clone> owner <files>` prints the owner of each file. Files under a project's `DEPS_DIR` never count.
+`run.sh -C <clone> owner <files>` prints the owner of each file. The verifier ignores files under a project's `DEPS_DIR`
+(`run.sh` doesn't filter them).
 
 ## Keys
 
@@ -51,7 +52,7 @@ Every key is optional. Empty means "this check is off" for that project.
 | `FORMAT_FIX_CMD` | `run.sh format-fix` | light; named in the verifier's failure message |
 | `LINT_CMD` | verifier, `run.sh lint` | light; changed files appended |
 | `TYPECHECK_CMD` | verifier, `run.sh typecheck` | heavy; compile or type-check the project, no file arguments |
-| `PRE_TEST_CMD` | before tests | runs before every test command (keep it cheap or guard it, e.g. generate types if missing) |
+| `PRE_TEST_CMD` | before tests | runs before every test command (keep it cheap or guard it, e.g. generate types if missing). Its output and exit status are discarded, so check it by hand once |
 | `TEST_RELATED_CMD` | verifier, `run.sh test-related` | heavy; tests related to the changed files (appended) |
 | `TEST_JSON_ARGS` | verifier (red) | inserted before the files in red mode; `{json}` becomes the report path ([red-phase.md](red-phase.md)) |
 | `RED_REASON_REGEX` | verifier (red) | extra failure messages that count as the right reason (your assertion library's) |
@@ -60,6 +61,13 @@ Every key is optional. Empty means "this check is off" for that project.
 
 **Light** checks run directly on the changed files and should take seconds. **Heavy** checks hold one of the
 `SP_HEAVY_SLOTS` memory slots (`FULL_CMD` takes all of them) and may wait for one.
+
+**Limits in the verifier.** A light check is killed after 120 s and counts as a failure. A heavy check is capped at
+`SP_VERIFY_CAP` (300 s) and blocks with "timed out" when it hits it. Everything in one stop shares the budget
+`SP_VERIFY_DEADLINE` (570 s, under the hook's 600 s timeout): heavy checks wait for a slot only while the budget
+allows, and a light check that would start too late is skipped. A check skipped for want of time or a slot, or because
+the project's `TOOL` or `DEPS_DIR` is missing, doesn't block: the stop passes with a note naming it, and the verdict is
+`skipped:<checks>`, which the lead must run itself before accepting.
 
 ### Writing commands
 
@@ -127,10 +135,13 @@ adding one.
 
 ## Several repositories, one config
 
-`config.sh` is bash and runs once per checkout with `SP_ORIGIN` set, so branch on it:
+`config.sh` is bash and runs once per checkout with `SP_ORIGIN` set, so branch on it. Outside any checkout (a user
+install's lead in a worktrees root) `SP_ORIGIN` is empty and the default branch applies, so set the main repo's
+paths before the `case`:
 
 ```bash
 SP_REPO_PATTERN='github\.com[:/]acme/(shop|billing)(\.git)?$'
+SP_PRIMARY_CLONE=~/src/shop; SP_WORKTREES_ROOT=~/src/shop.worktrees
 case "$SP_ORIGIN" in
   *acme/billing*) SP_GH_REPO=acme/billing; SP_PRIMARY_CLONE=~/src/billing; SP_WORKTREES_ROOT=~/src/billing.worktrees
                   sp_project api . csharp ;;

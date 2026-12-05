@@ -15,17 +15,18 @@
 # config.local.sh are never written. Nothing under examples/ is installed: copy what you need while tailoring.
 set -euo pipefail
 src=$(cd "$(dirname "$0")" && pwd)
-dest="$HOME/.claude" force=0 project=""
-usage() { echo "usage: install.sh [--force] [--dest <dir> | --project <repo>]" >&2; exit 64; }
+dest="$HOME/.claude" force=0 project="" destset=0
+usage() { echo "usage: install.sh [--force] [--dest <dir> | --project <repo>]   (one or the other)" >&2; exit 64; }
 while [ $# -gt 0 ]; do
 	case "$1" in
 		--force) force=1 ;;
-		--dest) [ $# -ge 2 ] && [ "${2#-}" = "$2" ] || usage; dest=$2; shift ;;
+		--dest) [ $# -ge 2 ] && [ "${2#-}" = "$2" ] || usage; dest=$2; destset=1; shift ;;
 		--project) [ $# -ge 2 ] && [ "${2#-}" = "$2" ] || usage; project=$2; shift ;;
 		*) usage ;;
 	esac
 	shift
 done
+[ -n "$project" ] && [ $destset = 1 ] && usage
 
 for t in jq flock python3 git; do command -v "$t" >/dev/null || echo "warning: $t not found on PATH; the hooks need it" >&2; done
 
@@ -46,9 +47,19 @@ put() { # <repo-relative source> <dest path>
 	cp -p "$s" "$d"
 }
 
-prune=()
-[ -n "$project" ] && prune=(-path hooks/story-pipeline/tests -prune -o)
-while IFS= read -r f; do put "$f" "$dest/$f"; done < <(cd "$src" && find skills agents hooks "${prune[@]}" -type f -print | sort)
+# Only the template's own files: never a config.sh, mirrored-names.txt, .bak or cache someone left in this clone.
+files() {
+	if git -C "$src" rev-parse --git-dir >/dev/null 2>&1; then
+		git -C "$src" ls-files --cached --others --exclude-standard skills agents hooks
+	else
+		(cd "$src" && find skills agents hooks -type f ! -name config.sh ! -name config.local.sh ! -name mirrored-names.txt \
+			! -name '*.bak' ! -path '*/__pycache__/*' -print)
+	fi
+}
+while IFS= read -r f; do
+	[ -n "$project" ] && [[ $f == hooks/story-pipeline/tests/* ]] && continue
+	put "$f" "$dest/$f"
+done < <(files | sort)
 h="$dest/hooks/story-pipeline"
 if [ ! -e "$h/config.sh" ]; then
 	if [ -n "$project" ]; then
@@ -71,7 +82,8 @@ if [ -z "$project" ]; then
 	cat <<EOF
 
 Next (docs/tailoring.md walks through each step):
-  1. Merge the "hooks" block from $src/settings.hooks.json into $dest/settings.json.
+  1. Merge the "hooks" block from $src/settings.hooks.json into $dest/settings.json.$(
+	[ "$dest" = "$HOME/.claude" ] || printf '\n     Its commands say $HOME/.claude: change them to %s.' "$dest")
   2. Edit $h/config.sh: the repository settings, then one sp_project line per project.
      Check it with: $h/run.sh -C <your clone> projects
   3. Copy any stack or cloud agents you want from $src/examples/agents/ into $dest/agents/.
@@ -81,11 +93,12 @@ EOF
 fi
 
 # --- Project install: per-machine files stay out of git; hooks go into the repo's settings.json ----------------
-printf '%s\n' "# Per-machine story-pipeline files (docs/team-install.md)." config.local.sh mirrored-names.txt '*.bak' >"$h/.gitignore"
+# Created once: a team that later shares mirrored-names.txt takes it out, and a rerun mustn't put it back.
+[ -e "$h/.gitignore" ] || printf '%s\n' "# Per-machine story-pipeline files (docs/team-install.md)." config.local.sh mirrored-names.txt '*.bak' >"$h/.gitignore"
 
 settings="$dest/settings.json"
 add=$(sed 's#\$HOME/\.claude#$CLAUDE_PROJECT_DIR/.claude#g' "$src/settings.hooks.json")
-[ -s "$settings" ] || echo '{}' >"$settings"
+grep -q '[^[:space:]]' "$settings" 2>/dev/null || echo '{}' >"$settings"   # missing, empty or whitespace only
 # Append each hook entry unless one of its commands is already registered for that event (so a rerun is a no-op).
 merged=$(jq --argjson add "$add" '
 	.hooks = (reduce ($add.hooks | keys[]) as $ev (.hooks // {};

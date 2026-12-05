@@ -31,9 +31,13 @@ eq "verdict: blocked" blocked "$(cat "$st/kk.verdict" 2>/dev/null)"
 echo "$in" | SP_STATE=$st SP_VERIFY_ROOT=$repo SP_VERIFY_BASE=$withdoc SP_VERIFY_KEY=kk "$V" >/dev/null
 eq "verdict: overwritten with passed" passed "$(cat "$st/kk.verdict" 2>/dev/null)"
 st=$(mk); echo 3 >"$st/kg.blocks"
-out=$(echo "$in" | SP_STATE=$st SP_VERIFY_ROOT=$repo SP_VERIFY_BASE=$base SP_VERIFY_KEY=kg "$V")
+cont='{"cwd":"/tmp","session_id":"s","stop_hook_active":true}'
+out=$(echo "$cont" | SP_STATE=$st SP_VERIFY_ROOT=$repo SP_VERIFY_BASE=$base SP_VERIFY_KEY=kg "$V")
 ok "gave up: note" grep -q 'gave up after 3' <<<"$out"
 eq "verdict: gave-up" gave-up "$(cat "$st/kg.verdict" 2>/dev/null)"
+out=$(echo "$in" | SP_STATE=$st SP_VERIFY_ROOT=$repo SP_VERIFY_BASE=$base SP_VERIFY_KEY=kg "$V")
+eq "fresh stop after giving up checks again" block "$(dec "$out")"
+eq "fresh stop restarts the count" 1 "$(cat "$st/kg.blocks" 2>/dev/null)"
 r0=$(mk); cp -r "$repo/." "$r0/"; echo '{}' >"$r0/c.json"; st=$(mk)
 echo "$in" | SP_STATE=$st SP_VERIFY_ROOT=$r0 SP_VERIFY_BASE=$withdoc SP_VERIFY_KEY=kn "$V" >/dev/null
 eq "verdict: non-code, non-md change is passed" passed "$(cat "$st/kn.verdict" 2>/dev/null)"
@@ -52,7 +56,14 @@ printf '#!/bin/sh\necho "$(basename "$PWD") $*" >>"%s"\nexit 0\n' "$log" >"$bin/
 out=$(echo "$in" | PATH="$bin:$PATH" SP_STATE=$(mk) SP_VERIFY_ROOT=$r2 SP_VERIFY_BASE=$withdoc "$V")
 ok "app: passes, names each check" grep -q 'sp-verify passed: app format, app lint, app typecheck, app related tests, extra' <<<"$out"
 ok "app: files passed to format" grep -q 'exec prettier --check x.ts' "$log"
-
+# Tool output with backslashes reaches the reason intact (no escape processing: `\c` used to cut it off).
+bs=$(mk); printf '#!/bin/sh\ncase "$*" in *prettier*) printf "%%s\\n" "C:\\\\code\\\\web\\\\b.ts tab\\\\t end"; exit 1;; esac\nexit 0\n' >"$bs/pnpm"
+chmod +x "$bs/pnpm"
+out=$(echo "$in" | PATH="$bs:$PATH" SP_STATE=$(mk) SP_VERIFY_ROOT=$r2 SP_VERIFY_BASE=$withdoc "$V")
+ru=$(mk); cp -r "$r2/." "$ru/"; echo 'export const b = 1;' >"$ru/café.ts"; : >"$log"
+echo "$in" | PATH="$bin:$PATH" SP_STATE=$(mk) SP_VERIFY_ROOT=$ru SP_VERIFY_BASE=$withdoc "$V" >/dev/null
+ok "non-ASCII file name is checked" grep -q 'prettier --check café.ts' "$log"
+eq "backslashes in tool output kept" 'C:\code\web\b.ts tab\t end' "$(jq -r .reason <<<"$out" | grep -o 'C:.*end')"
 # heavy slots all held: heavy checks are skipped with a note, light ones still run
 st=$(mk); for i in 0 1; do flock "$st/heavy.$i.lock" sleep 20 & done; sleep 0.5
 out=$(echo "$in" | PATH="$bin:$PATH" SP_HEAVY_WAIT=1 SP_STATE=$st SP_VERIFY_ROOT=$r2 SP_VERIFY_BASE=$withdoc "$V")
@@ -64,6 +75,10 @@ out=$(echo "$in" | PATH="$bin:$PATH" SP_VERIFY_DEADLINE=0 SP_STATE=$st SP_VERIFY
 eq "no budget + real failure: block" block "$(dec "$out")"
 ok "no budget: skip line in reason" grep -q 'Checks skipped: app typecheck, app related tests' <<<"$out"
 kill $(jobs -p) 2>/dev/null; wait 2>/dev/null
+# budget already spent: light checks are skipped too, rather than running past the hook's timeout
+st=$(mk)
+echo "$in" | PATH="$bin:$PATH" SP_VERIFY_DEADLINE=-100 SP_STATE=$st SP_VERIFY_ROOT=$r2 SP_VERIFY_BASE=$withdoc SP_VERIFY_KEY=kb "$V" >/dev/null
+ok "no budget: light checks skipped too" grep -q '^skipped:app format,app lint,' "$st/kb.verdict"
 
 # missing deps dir: that project's checks are skipped and named
 rn=$(mk); cp -r "$repo/." "$rn/"; echo 'export const a = 1;' >"$rn/x.ts"; st=$(mk)

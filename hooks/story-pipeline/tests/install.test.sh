@@ -2,6 +2,8 @@
 # Tests for install.sh: the user install into --dest, and the project install into a repo's .claude/.
 here=$(cd "$(dirname "$0")" && pwd); . "$here/assert.sh"
 repo=$(cd "$here/../../.." && pwd)
+# An installed copy (~/.claude/hooks/...) has no install.sh above it: these tests only run in the template clone.
+[ -f "$repo/install.sh" ] || { echo "  skip (no install.sh here; run this from the template clone)"; exit 0; }
 tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT
 export HOME="$tmp/home"; mkdir -p "$HOME"
 inst() { bash "$repo/install.sh" "$@" >"$tmp/out" 2>&1; }
@@ -50,6 +52,10 @@ ok "no \$HOME paths" sh -c "! grep -q 'HOME/.claude' '$s'"
 inst --project "$p"
 eq "rerun adds nothing" 2 "$(jq '.hooks.Stop|length' "$s")"
 eq "rerun: one SessionStart" 1 "$(jq '.hooks.SessionStart|length' "$s")"
+printf '%s\n' config.local.sh >"$c/hooks/story-pipeline/.gitignore"
+inst --project "$p"
+eq "rerun keeps an edited .gitignore" config.local.sh "$(cat "$c/hooks/story-pipeline/.gitignore")"
+inst --dest "$tmp/x" --project "$p"; eq "--dest with --project: usage" 64 $?
 ok "no user-install warning without one" sh -c "! grep -q 'also have a user install' '$tmp/out'"
 mkdir -p "$HOME/.claude/hooks/story-pipeline"
 inst --project "$p"
@@ -64,5 +70,17 @@ ok "show: clone derived" grep -q "SP_PRIMARY_CLONE=$p\$" <<<"$out"
 ok "show: worktrees root derived" grep -q "SP_WORKTREES_ROOT=$p.worktrees\$" <<<"$out"
 
 inst --project --force "$p"; eq "--project needs a path, not a flag" 64 $?
+
+# Personal files left in the template clone (gitignored there) are never copied.
+tpl="$tmp/tpl"; cp -r "$repo" "$tpl"
+echo 'SP_PRIMARY_CLONE=/home/alice/src/x' >"$tpl/hooks/story-pipeline/config.sh"
+echo 'Alice Example' >"$tpl/hooks/story-pipeline/mirrored-names.txt"
+q="$tmp/q"; git init -q "$q"
+bash "$tpl/install.sh" --project "$q" >/dev/null 2>&1
+ok "template's own config.sh not copied" sh -c "! grep -q alice '$q/.claude/hooks/story-pipeline/config.sh'"
+ok "template's names file not copied" test ! -e "$q/.claude/hooks/story-pipeline/mirrored-names.txt"
+printf '  \n' >"$q/.claude/settings.json"
+bash "$tpl/install.sh" --project "$q" >/dev/null 2>&1
+eq "whitespace-only settings.json gets the hooks" 4 "$(jq '.hooks|length' "$q/.claude/settings.json")"
 ok "not a checkout: exit 2" sh -c "! bash '$repo/install.sh' --project '$tmp/home' >/dev/null 2>&1"
 summary

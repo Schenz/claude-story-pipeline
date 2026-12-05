@@ -63,7 +63,7 @@ if [ ${#SP_GUARD_DENY_TASK[@]} -gt 0 ] && { printf '%s/' "${cwd:-}" | grep -qE "
 	deny "\`$hit\` is denied in a task worktree: never change dependencies there. Stop with status: blocked and say what's needed; the lead installs with \`run.sh -C <worktree> install\`."
 fi
 
-if printf '%s' "$cmd" | grep -qE '(^|[;&|[:space:]])git( -C [^ ]+)? clean( [^;&|]*)? -[a-zA-Z]*[xX]'; then
+if first_match '^[[:space:]]*git([[:space:]]+-[Cc][[:space:]]+[^[:space:]]+)*[[:space:]]+clean([[:space:]]+[^[:space:]]+)*[[:space:]]+-[a-zA-Z]*[xX]([[:space:]]|$)' >/dev/null; then
 	deny "\`git clean -x\` deletes ignored files too (.env files, local notes, the knowledge base). Use \`git clean -n\` to see what it would remove, or remove the files by name."
 fi
 if printf '%s' "$cmd" | grep -qE 'git( -C [^ ]+)? add[^;&|]*\.draft\.md'; then
@@ -78,7 +78,18 @@ if printf '%s' "$cmd" | grep -qE 'git( -C [^ ]+)?( -[^ ]+( [^ -][^ ]*)?)* commit
 	fi
 fi
 prot=$(printf '%s' "$SP_PROTECTED_BRANCHES" | tr -s ' ' '|'); prot=${prot#|}; prot=${prot%|}
-if [ -n "$prot" ] && printf '%s' "$cmd" | grep -qE "git( -C [^ ]+)? push( [^;&|]*)? ([^ ;&|]*:)?(refs/heads/)?($prot)([[:space:];&|]|\$)"; then
+if [ -n "$prot" ] && printf '%s' "$cmd" | grep -qE "git( -C [^ ]+)? push( [^;&|]*)? ([^ ;&|]*:)?\+?(refs/heads/)?($prot)([[:space:];&|]|\$)"; then
 	deny "no direct pushes to ${SP_PROTECTED_BRANCHES}. Push your branch and open a PR."
+fi
+# A push that names no branch (`git push`, `git push origin`, `git push -u origin HEAD`) pushes the current one.
+pseg=$(printf '%s' "$pcmd" | grep -oE "git( -C [^ ]+)? push( [^;&|]*)?" | head -1)
+if [ -n "$prot" ] && [ -n "$pseg" ] && pr=${croot:-$root} && [ -n "$pr" ]; then
+	pargs=$(printf '%s' "${pseg#*push}" | tr ' ' '\n' | grep -vE '^(-.*)?$')
+	ref=$(printf '%s\n' "$pargs" | sed -n 2p)
+	if { [ -z "$ref" ] || [ "$ref" = HEAD ]; } && ! [[ " ${pseg#*push} " =~ [[:space:]](--tags|--delete|-d)[[:space:]] ]]; then
+		cur=$(git -C "$pr" symbolic-ref --short -q HEAD 2>/dev/null || true)
+		[[ -n $cur && " $SP_PROTECTED_BRANCHES " == *" $cur "* ]] &&
+			deny "this push would update \`$cur\` (the checked-out branch), and there are no direct pushes to ${SP_PROTECTED_BRANCHES}. Push your branch and open a PR."
+	fi
 fi
 exit 0

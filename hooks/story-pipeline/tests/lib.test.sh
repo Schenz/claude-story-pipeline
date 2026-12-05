@@ -28,6 +28,10 @@ eq "truncated last line: sp_marker" /home/dev/app.worktrees/spike--t1 "$(sp_mark
 cp "$F/lead-transcript.jsonl" "$tmp/ltrunc.jsonl"; printf '{"type":"user","mess' >>"$tmp/ltrunc.jsonl"
 eq "truncated last line: sp_marker_last" /home/dev/app.worktrees/second "$(sp_marker_last "$tmp/ltrunc.jsonl" SP_STORY_WORKTREE)"
 
+{ echo SP_WORKTREE=/x/big--t1; head -c 400000 /dev/zero | tr '\0' 'x' | fold -w 100; } \
+	| jq -Rsc '{type:"user",message:{role:"user",content:.}}' >"$tmp/big.jsonl"
+eq "marker found in a 400 KB prompt" /x/big--t1 "$(set -o pipefail; sp_marker "$tmp/big.jsonl" SP_WORKTREE)"
+
 # --- config.local.sh and the derived clone paths ---------------------------------------------------------------
 git init -q -b main "$tmp/app"; git -C "$tmp/app" commit -q --allow-empty -m init
 git -C "$tmp/app" remote add origin https://github.com/example/app.git

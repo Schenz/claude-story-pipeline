@@ -16,6 +16,7 @@ sp_set TEST_RELATED_CMD "pnpm exec vitest related --run --passWithNoTests"
 sp_set TEST_JSON_ARGS "--reporter=default --reporter=json --outputFile.json={json}"
 sp_set TEST_FILE_CMD "pnpm exec vitest run"
 sp_set FULL_CMD "pnpm exec tsc --noEmit && pnpm exec vitest run"
-# Only the lead changes dependencies: refuse installs and dependency edits inside task worktrees.
-sp_guard_deny_task '(^|[[:space:]/])(pnpm|npm|yarn|bun)([[:space:]]+[^[:space:]]+)*[[:space:]]+(install|i|ci|add|update|up|upgrade|remove|rm|uninstall|un)([[:space:]]|$)'
-sp_guard_deny_task '(^|[[:space:]/])(yarn|bun)[[:space:]]*$'
+# Only the lead changes dependencies: refuse installs and dependency edits inside task worktrees. Only options may
+# come between the tool and the subcommand, so `pnpm exec vitest -t "can add items"` is not an `add`.
+sp_guard_deny_task '(^|[[:space:]/])(pnpm|npm|yarn|bun)([[:space:]]+(-[^[:space:]]*|(-C|--dir|--prefix|--filter|-F|--cwd)[[:space:]]+[^[:space:]]+))*[[:space:]]+(install|i|ci|add|update|up|upgrade|remove|rm|uninstall|un)([[:space:]]|$)'
+sp_guard_deny_task '^[[:space:]]*([^[:space:]]*/)?(yarn|bun)[[:space:]]*$'

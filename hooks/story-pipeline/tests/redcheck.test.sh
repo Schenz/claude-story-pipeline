@@ -27,4 +27,13 @@ run "$T/merged.json" --criterion a.test.ts --allow b.test.ts; eq "allow list" 0 
 rn assertion ba.test.ts; run "$T/assertion.json" --criterion a.test.ts
 ok "suffix needs path boundary" grep -q 'a.test.ts not run' <<<"$out"
 
+# Jest's --json shape: `message` repeats the failures of a file that loaded fine, and messages may be colored.
+jest() { jq -n --arg msg "$1" --arg fm "$2" '{testResults:[{name:"/repo/a.test.ts",status:"failed",message:$msg,
+	assertionResults:(if $fm == "" then [] else [{status:"failed",failureMessages:[$fm]}] end)}]}' >"$T/jest.json"; }
+jest $'  \xe2\x97\x8f adds\n\n    expect(received).toBe(expected)' $'Error: \e[2mexpect(\e[22mreceived\e[2m).toBe(\e[22mexpected\e[2m)\n\nExpected: 3'
+run "$T/jest.json" --criterion a.test.ts; eq "jest assertion (colored, with message) counts as red" 0 $rc
+jest "" "Error: not implemented"; run "$T/jest.json" --criterion a.test.ts; eq "jest not implemented counts as red" 0 $rc
+jest $'  \xe2\x97\x8f Test suite failed to run\n\n    Cannot find module' ""
+run "$T/jest.json" --criterion a.test.ts; ok "jest load error rejected" grep -q 'suite failed to load' <<<"$out"
+
 summary
