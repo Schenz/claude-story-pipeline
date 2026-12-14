@@ -1,8 +1,9 @@
 # The red phase
 
-In a project with `RED=1`, every code task starts with `sp-qa` writing stubs and **criterion tests** that must fail
-*for the right reason*: an assertion, or the stub's "not implemented". A test that fails because of a typo, an
-import error or a compile error proves nothing, so the SubagentStop hook rejects it. Then the developer makes the tests
+In a project with `RED=1`, every code task starts with the project's developer agent writing stubs and **criterion
+tests** that must fail *for the right reason*: an assertion, or the stub's "not implemented". It stops there, and
+the SubagentStop hook judges that stop: a test that fails because of a typo, an import error or a compile error
+proves nothing, so the hook rejects it. Then the lead resumes the same agent (`SP_MODE=green`) to make the tests
 pass without touching them.
 
 The hook can only judge this from a machine-readable test report. That's the one stack-specific piece: each red

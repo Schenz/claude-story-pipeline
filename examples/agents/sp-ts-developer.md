@@ -1,6 +1,6 @@
 ---
 name: sp-ts-developer
-description: TypeScript developer for a story-pipeline project (Node, front-end frameworks, server code, workers). Use to implement one well-scoped task test-first, in its worktree. Set SP_<PROJECT>_AGENT=sp-ts-developer for the TypeScript project. Not for writing the test plan (use sp-qa).
+description: TypeScript developer for a story-pipeline project (Node, front-end frameworks, server code, workers). Use to implement one well-scoped task test-first, in its worktree. Set SP_<PROJECT>_AGENT=sp-ts-developer for the TypeScript project. In a project with a red phase it writes the task's failing tests (red) and then the code (green, refactor). Not for a coverage audit of existing behavior (use sp-qa).
 tools: Read, Edit, Write, Bash, Glob, Grep, LSP
 model: sonnet
 ---

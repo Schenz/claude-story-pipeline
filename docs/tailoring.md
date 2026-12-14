@@ -75,7 +75,7 @@ SP_API_AGENT=sp-cs-developer
 
 ## 4. Red phase
 
-The red phase (`sp-qa` writes failing tests, the hook proves they fail for the right reason) needs the project's test
+The red phase (the developer agent writes failing tests and stops, the hook proves they fail for the right reason) needs the project's test
 runner to write a JSON report the hook can read. The `typescript` preset has it (vitest, `RED=1`). The other presets
 ship with `RED=0`: their tasks run a test-first loop inside one developer dispatch instead. To turn red on for a
 stack, add a small adapter: [red-phase.md](red-phase.md).

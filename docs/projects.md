@@ -44,7 +44,7 @@ Every key is optional. Empty means "this check is off" for that project.
 | `DIR` | all | set by `sp_project` |
 | `CODE_REGEX` | routing | ERE on the project-relative path. Without it, the project owns no code files |
 | `AGENT` | the lead | developer agent for the project's tasks; default `sp-developer` |
-| `RED` | the lead, verifier | `1`: tasks get a red phase (`sp-qa` first) and the verifier judges it; `0` (default): build mode |
+| `RED` | the lead, verifier | `1`: tasks get a red phase (the developer's first stop) and the verifier judges it; `0` (default): build mode |
 | `TOOL` | verifier | a binary that must be on `PATH`; without it, the project's checks are skipped and named |
 | `DEPS_DIR` | verifier | a directory (relative to `DIR`) that must exist (installed deps); files under it are ignored |
 | `INSTALL_CMD` | `run.sh install` | how the lead installs a fresh worktree |
