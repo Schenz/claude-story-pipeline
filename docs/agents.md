@@ -5,8 +5,8 @@ choose.
 
 | Agent | Installed | Role | Verified by the hook |
 |---|---|---|---|
-| `sp-qa` | yes | red phase: stubs and failing criterion tests; gap coverage outside the pipeline | yes (red) |
-| `sp-developer` | yes | the default developer for every project: green + refactor, or build mode | yes |
+| `sp-qa` | yes | coverage audits and test gaps outside the pipeline's build waves | no |
+| `sp-developer` | yes | the default developer for every project: red, then green + refactor (two stops), or build mode | yes |
 | `sp-reviewer` | yes | read-only independent review before the PR leaves draft | no |
 | `sp-ts-developer` | `examples/agents/` | TypeScript developer (extends `sp-developer`) | yes |
 | `sp-cs-developer` | `examples/agents/` | C# / .NET developer (extends `sp-developer`) | yes |
@@ -19,7 +19,7 @@ red-team, finding verifier, security reviewer, debugger). Those need no files: t
 ## Which agent gets a task
 
 The plan gives every task a `role:`, which is a project name (or `doc`). The project's `SP_<NAME>_AGENT` (default
-`sp-developer`) is the developer; `SP_<NAME>_RED` decides whether `sp-qa` goes first. `run.sh -C <clone> projects`
+`sp-developer`) is the developer; `SP_<NAME>_RED` decides whether it starts with a red stop. `run.sh -C <clone> projects`
 shows both. So pointing a project at a different agent is one line:
 
 ```bash
@@ -32,7 +32,7 @@ and the agent file goes in `~/.claude/agents/sp-cs-developer.md` (`<repo>/.claud
 
 ## The build-agent contract
 
-A build agent is any agent the lead dispatches with marker lines (`sp-qa`, and each project's developer). The hooks
+A build agent is any agent the lead dispatches with marker lines (each project's developer). The hooks
 and the lead depend on these rules, so a new agent must keep them:
 
 1. **Markers.** Its prompt starts with `SP_HOME=`, `SP_WORKTREE=`, `SP_BASE=`, and optionally `SP_MODE=` and
@@ -40,9 +40,12 @@ and the lead depend on these rules, so a new agent must keep them:
    hook reads the same lines to verify it. `SP_HOME` is the `.claude` directory the pipeline is installed in
    (`~/.claude`, or `<repo>/.claude` for a project install); every pipeline path an agent uses starts from it, with
    `~/.claude` as the fallback when the line is missing.
-2. **Modes.** `SP_MODE=red`: write stubs and failing tests (that's `sp-qa`). `SP_MODE=green`: make the given tests
-   pass without touching them, then refactor; report `status: test-wrong` instead of changing a test. No `SP_MODE`:
-   build mode, a test-first loop inside one dispatch.
+2. **Modes.** `SP_MODE=red`: write stubs and failing tests, commit and hand back; the hook proves red at that stop.
+   The lead then resumes the same agent with a message whose first line is `SP_MODE=green`: make the criterion
+   tests pass without touching them, then refactor, and hand back again; report `status: test-wrong` instead of
+   changing a test. A first prompt with `SP_MODE=green` is a reopen: green only. No `SP_MODE`: build mode, a
+   test-first loop inside one dispatch. (One agent for both phases keeps the task's context: in measured runs,
+   splitting them between a QA agent and a developer made 28% of build dispatches rework.)
 3. **Checks through `run.sh`.** `<SP_HOME>/hooks/story-pipeline/run.sh -C <worktree> <check>` (`test-related`,
    `typecheck <project>`, `format`, `lint`, `format-fix`), with a Bash `timeout` of 600000 ms. Never the raw tools:
    `run.sh` runs the configured command from the right directory and holds a heavy-check slot.
@@ -53,7 +56,7 @@ and the lead depend on these rules, so a new agent must keep them:
 6. **The result block.** End the final message with exactly one `sp-result` block
    ([result-block.md](../skills/story-pipeline/result-block.md)).
 
-`sp-qa` and `sp-developer` spell all of this out. That's why the example agents are thin: they start with "First read
+`sp-developer` spells all of this out. That's why the example agents are thin: they start with "First read
 `<SP_HOME>/agents/sp-developer.md` and follow it", then add only the stack's rules.
 
 ## Writing a developer agent for a new stack
@@ -75,7 +78,7 @@ and the lead depend on these rules, so a new agent must keep them:
 ```markdown
 ---
 name: sp-go-developer
-description: Go developer for a story-pipeline project. Use to implement one well-scoped task test-first, in its worktree. Set SP_<PROJECT>_AGENT=sp-go-developer for the Go project. Not for writing the test plan (use sp-qa).
+description: Go developer for a story-pipeline project. Use to implement one well-scoped task test-first, in its worktree. Set SP_<PROJECT>_AGENT=sp-go-developer for the Go project. In a project with a red phase it writes the task's failing tests (red) and then the code (green, refactor). Not for a coverage audit of existing behavior (use sp-qa).
 tools: Read, Edit, Write, Bash, Glob, Grep, LSP
 model: sonnet
 ---
@@ -96,13 +99,11 @@ agents (they run many times per story); `sp-reviewer` uses `opus` because it run
 missing, a test edited in green mode), paste `sp-developer.md`'s body into the agent instead of referencing it. It
 costs duplication, not behavior.
 
-## Adapting `sp-qa` for a stack
+## Red-phase rules for a stack
 
-`sp-qa` is shared by every red project. It already lists the "not implemented" stub for TypeScript, C#, Python and
-Go. If your stack's test conventions need saying (test project layout, a fixture library), put them in the repo's
-`CLAUDE.md` rather than forking `sp-qa`. Fork it (`sp-qa-<stack>`) only when two red projects in one repo need
-conflicting rules; then the lead needs to know which QA agent to use, so add a line to the dispatch table in
-`skills/story-pipeline/waves.md` §4.
+`sp-developer`'s red mode already lists the "not implemented" stub for TypeScript, C#, Python and Go. If your
+stack's test conventions need saying (test project layout, a fixture library), put them in the repo's `CLAUDE.md`,
+or in the stack's developer agent, which already owns that project's red and green stops.
 
 ## Adding a new kind of role
 

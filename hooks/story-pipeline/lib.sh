@@ -163,6 +163,19 @@ sp_marker() {
 	printf '%s\n' "$v"
 }
 
+# sp_marker_latest <transcript.jsonl> <NAME>: value from the latest user message that has one, counting the first
+# prompt and every message the lead sent after it (a resumed agent's next phase: `SP_MODE=green`). Tool results don't
+# count, so a file the agent printed that quotes a marker can't switch it. Fails with no output if absent.
+sp_marker_latest() {
+	local f=$1 name=$2 v
+	[ -r "$f" ] || return 1
+	v=$(jq -Rr 'def own: if type=="string" then . elif type=="array" then map(select(type=="object" and .type=="text")|.text//"")|join("\n") else "" end;
+		fromjson?|select(type=="object" and .type=="user")|(.message.content//"")|own' "$f" 2>/dev/null \
+		| grep -E "^[[:space:]]*${name}=" | tail -1 | sed -E "s/^[[:space:]]*${name}=//; s/[[:space:]]+\$//") || return 1
+	[ -n "$v" ] || return 1
+	printf '%s\n' "$v"
+}
+
 # sp_marker_last <transcript.jsonl> <NAME> [sha]: last absolute-path value in any user tool_result (the lead echoes it
 # via Bash; a resume can change it). Non-absolute values (docs quoting `NAME=<placeholder>`) are skipped. With a third
 # argument `sha`, the value must instead be a full 40-hex SHA (SP_STORY_BASE).

@@ -1,9 +1,9 @@
 # Build waves (Phase 2)
 
 Independent tasks run at the same time, each in its own task worktree. Inside a task in a project with a red phase,
-TDD is a handoff between roles: `sp-qa` writes failing tests (red), then the project's developer agent makes them pass
-and refactors (green, refactor). The SubagentStop hook verifies every build agent's stop. You integrate, run one full
-check, push, and clean up.
+the project's developer agent works test-first across two stops: it writes failing tests and stops (red), then you
+resume it to make them pass and refactor (green, refactor). The SubagentStop hook verifies every stop. You integrate,
+run one full check, push, and clean up.
 
 Placeholders: `<story>` is the story worktree's absolute path, `<story-slug>` its directory name, `<story-branch>` its
 branch, `<n>` the T number. `<worktrees root>`, `<base branch>` and `<gh repo>` are `SP_WORKTREES_ROOT`,
@@ -65,19 +65,21 @@ SP_CRITERION_TESTS=<repo-relative test path>,<repo-relative test path>
 
 | Dispatch | Lines |
 |---|---|
-| red (`sp-qa`) | all five; `SP_CRITERION_TESTS` is the T's `tests:` list |
-| green and refactor (the project's agent, `red=1`) | `SP_HOME`, `SP_WORKTREE`, `SP_BASE`, `SP_MODE=green` |
+| build agent of a `red=1` project, first prompt | all five, `SP_MODE=red`; `SP_CRITERION_TESTS` is the T's `tests:` list |
+| green resume (SendMessage to the same agent) | one line, `SP_MODE=green`, as the message's first line |
+| green only (a reopen whose failing test already exists) | `SP_HOME`, `SP_WORKTREE`, `SP_BASE`, `SP_MODE=green` |
 | build (the project's agent, `red=0`), doc agent | `SP_HOME`, `SP_WORKTREE`, `SP_BASE` |
 
 - `SP_HOME` tells the agent where `run.sh` and the base agent files are (SKILL.md, Repository settings). The hook
   ignores it; agents without the other markers (the reviewer) get it too.
-- The hook reads the first occurrence of each marker in the agent's first message. Never quote another task's markers
-  in a prompt body.
+- The hook reads `SP_WORKTREE`, `SP_BASE` and `SP_CRITERION_TESTS` from the agent's first message, and `SP_MODE`
+  from the latest message that has one (tool output doesn't count). Never quote another task's markers in a prompt
+  body, or an `SP_MODE=` line anywhere but the first line of a phase's message.
 - Agents without an `SP_WORKTREE` marker (researchers, challengers, reviewers, the finding verifier) are never
   verified by the hook.
   That's intended.
-- The hook's notes (`skipped …`, `gave up after 3 blocked stops`) reach the user, not you. You read its verdict file
-  instead, before accepting a phase (section 4, which also covers a verdict that isn't written yet).
+- The hook's notes (`skipped …`, `gave up after 3 blocked stops`) reach the user, not you. `task-status.py` reads its
+  verdict for you before you accept a phase (section 4, which also covers a verdict that isn't written yet).
 
 ## 4. Dispatch
 
@@ -87,7 +89,7 @@ relevant rulings.
 
 | T's role | Dispatches, in order |
 |---|---|
-| a project with `red=1` | **red:** `sp-qa` creates stubs for the new symbols in `interface:` and the failing tests, then commits. **green and refactor:** one dispatch of the project's `agent=`, told the given tests and the red commit SHA; it commits after green and again after refactor |
+| a project with `red=1` | one dispatch of the project's `agent=`, two stops. **Red:** the first prompt (`SP_MODE=red`); it stubs the new symbols in `interface:`, writes the failing tests, commits and hands back. **Green and refactor:** once red is accepted, SendMessage the same agent (its agentId) a message whose first line is `SP_MODE=green`, with "red accepted at `<red sha>`"; it commits after green and again after refactor, and hands back again |
 | a project with `red=0` | one dispatch of the project's `agent=` in build mode: its own test-first loop, no red (infra, where a stub in a stack breaks every synth test, or a stack with no red adapter yet) |
 | `doc` | a `general-purpose` agent with the doc conventions, asked for the `sp-result` block with `phase: build`: name `<sp home>/skills/story-pipeline/result-block.md` as its format and paste that file's template inline in the dispatch (unlike the role agents, it has no copy); or you. No red |
 
@@ -96,63 +98,68 @@ the repo's `.claude/agents/` in a project install (a user install starts outside
 are not loaded). If it isn't, stop at G1 and say so: the plan can't be built.
 
 - **Parallel:** dispatch the wave's reds, builds and doc Ts in **one** message (several Agent calls). Then each task
-  advances on its own: when a red is accepted, dispatch its green. Greens that become ready together go in one
-  message.
+  advances on its own: when a red is accepted, resume that agent for green. Resumes that become ready together go in
+  one message.
+- **Record each agentId** on its T's `agents:` line (in the plan write that comes due next), so a resumed session
+  can run `task-status.py` too. A new attempt starts a new `agents:` line beside its new `branch:`; after a `test-wrong`, that line starts with
+  `<old agentId>/red+`, since the old red commit stays in range.
 - **Paste every block** the task returns under its T, accepted or not, as returned. Don't rewrite or trim it.
 - **New base, old blocks.** When a T gets a new `base:` (a conflict re-run, a re-plan, a reopen), add the new
   `base:` and `branch:` lines below its blocks, and mark every earlier block `(old)`. Only blocks after the current
   `base:` line count.
-- **Accept a phase** only when all of these hold:
-  - the result block says `status: done`;
-  - the union of `commits:` over the T's blocks after its current `base:` line (this one included, `(old)` ones
-    left out) equals `git -C <wt> log --format=%H <base>..HEAD`;
-  - for red, every path in `SP_CRITERION_TESTS` is listed in `tests:` as `criterion`;
-  - for green and refactor (`red=1` projects only), `git -C <wt> diff --name-only <red sha>..HEAD -- <criterion tests>` prints nothing
-    (`<red sha>`: the last commit of the accepted red block; `<base>` for a green-only reopen). Only a red re-run
-    after `test-wrong` may change them;
-  - the hook's verdict allows it. It's `${TMPDIR:-/tmp}/sp-verify/agent-<agentId>.verdict` (the agentId is in the
-    Agent tool's result); the hook rewrites that one line on each of the agent's stops.
+- **Accept a phase with `task-status.py`.** Once an agent has handed back, run it in one Bash call for every task in
+  the wave that has news:
 
-    **The report can arrive before the verdict.** The hook runs after the agent's report reaches you, and the later
-    "agent finished" notification doesn't start a turn. So, for an agent whose report has arrived, read the verdict
-    with `<sp home>/hooks/story-pipeline/await-verdict.sh <agentId> 0` in the same status message as the commit check. It
-    prints the verdict only if it's newer than the agent's last report (and the agent hasn't been resumed since), and
-    `verdict: timeout` at once otherwise. On `timeout`, run `<sp home>/hooks/story-pipeline/await-verdict.sh <agentId>`
-    with `run_in_background` and end the turn; its exit wakes you. One waiter per report, never a poll of your own.
-    Don't run it for an agent that hasn't reported yet: its report wakes you. Its output line:
-    - `verdict: <value>`: read it against the list below. A `blocked` here doesn't send the agent back: it has already
-      finished, so that's a fix round (section 10) now.
-    - `verdict: timeout` (900 s, the hook never wrote): run the hook's core yourself with the `skipped:` recipe below.
-    - `await-verdict: no hand-back …`: the agent reported the classic way, after its hook ran; read the verdict file
-      directly. `await-verdict: no transcript …`: run the hook's core yourself with the `skipped:` recipe below.
+  ```bash
+  python3 -I <sp home>/hooks/story-pipeline/task-status.py T<n>=<wt>,<base>,<agentId>[+<agentId>...][,<criterion test>;<criterion test>] ...
+  ```
 
-    The verdicts:
-    - `passed`: accepted.
-    - `skipped:<checks>`: no check slot came free for those checks. Run them yourself before accepting. The simplest
-      way, and the only one for red (redcheck has to judge the result), is to re-run the hook's core with the agent's
-      markers as overrides, in the background (`run_in_background`; it can take 570 s):
+  `<agentId>`s are the agents of the T's current attempt, oldest first (fix-round agents follow with `+`). After a
+  `test-wrong`, list the old attempt's agent as `<agentId>/red` so only its red block counts. It accepts a phase only
+  when: the latest block says `status: done`; the union of every listed block's `commits:` equals
+  `git log <base>..HEAD`; the worktree is clean; for red, every criterion test is tagged `criterion`; for green and refactor, the criterion tests are unchanged since the red blocks' newest commit (the `red=` the
+  script prints; `<base>` with no red block). The criterion list defaults to the tests the red block tags
+  `criterion`; `-` turns the freeze check off (a review fix round, section 4's task review);
+  and the hook's verdict for that stop is `passed`. Act on each line:
+  - `ACCEPT`: paste the block, and resume for green (naming its `red=` commit) or send to task review.
+  - `RUNNING`: the agent hasn't reported; its report wakes you. In a resumed session it never will (SKILL.md,
+    Pause and resume, step 3).
+  - `WAIT`: the report arrived before the hook's verdict (the hook runs after the hand-back, and the later "agent
+    finished" notification doesn't start a turn). Run `<sp home>/hooks/story-pipeline/await-verdict.sh <agentId>` with
+    `run_in_background` and end the turn; its exit wakes you. One waiter per report, never a poll of your own. Its
+    `verdict: timeout` (900 s, the hook never wrote) means run the hook's core yourself, as for `VERIFY`. When the waiter exits with a verdict, re-run
+    `task-status.py` for that T.
+  - `VERIFY ... skipped:<checks>`: no check slot came free. Re-run the hook's core with the agent's markers as
+    overrides, in the background (`run_in_background`; it can take 570 s):
 
-      ```bash
-      echo '{"cwd":"/tmp","session_id":"lead"}' | SP_VERIFY_ROOT=<wt> SP_VERIFY_BASE=<base> \
-        SP_VERIFY_MODE=red SP_VERIFY_CRITERION=<criterion tests> SP_VERIFY_KEY=lead-t<n>-<agentId> \
-        <sp home>/hooks/story-pipeline/verify.sh
-      ```
+    ```bash
+    echo '{"cwd":"/tmp","session_id":"lead"}' | SP_VERIFY_ROOT=<wt> SP_VERIFY_BASE=<base> \
+      SP_VERIFY_MODE=red SP_VERIFY_CRITERION=<criterion tests> SP_VERIFY_KEY=lead-t<n>-<agentId> \
+      <sp home>/hooks/story-pipeline/verify.sh
+    ```
 
-      When it exits, read the verdict in a separate call: `cat "${TMPDIR:-/tmp}/sp-verify/lead-t<n>-<agentId>.verdict"`.
+    When it exits, read the verdict in a separate call: `cat "${TMPDIR:-/tmp}/sp-verify/lead-t<n>-<agentId>.verdict"`.
+    Leave out `SP_VERIFY_MODE` and `SP_VERIFY_CRITERION` for any phase but red. `passed` accepts it; `skipped:`
+    again means run it again; `blocked` (the failures are in the printed `reason`) is a fix round. After a `passed`,
+    re-run `task-status.py` with that agent as `<agentId>@lead-t<n>-<agentId>`, so the `ACCEPT` line reads your
+    run's verdict.
+    `VERIFY ... classic report`: the agent reported in a final message, after its hook ran; re-run with
+    `<agentId>@agent-<agentId>` to read that verdict file.
+  - `FIX <reasons>`: not accepted. `status: test-wrong` and `status: blocked` have their own handling below; anything
+    else (commits that don't match, a changed criterion test, a `blocked` or `gave-up` verdict) is a fix round
+    (section 10). A `blocked` verdict doesn't send the agent back by itself: it has already handed back.
 
-      Leave out `SP_VERIFY_MODE` and `SP_VERIFY_CRITERION` for any other phase. `passed` accepts it; `skipped:`
-      again means run it again; `blocked` (the failures are in the printed `reason`) is a fix round.
-    - `gave-up`, `blocked`, or no file: not accepted. It's a fix round.
-
-    A doc T you do yourself has no verdict file (see below).
+  A doc T you do yourself has no agent and no verdict (see below).
 - **`status: test-wrong`:** don't argue with the developer and don't edit the test yourself. Don't rewind the
   worktree either; start a new attempt at the red commit:
   1. `git -C <story> worktree add -b <story-branch>--t<n>-r<k> <worktrees root>/<story-slug>--t<n>-r<k> <red sha>`,
-     where `<red sha>` is the last commit of the accepted red block. Install it (section 2).
+     where `<red sha>` is the `red=` commit from the T's `ACCEPT red` line. Install it (section 2).
   2. Keep the T's original `base:`, so the red commit stays in range. Update its `branch:` line to the new branch, and
      mark only the green block `(old)`.
   3. Retire the old worktree as unmerged work (section 8).
-  4. Re-dispatch red in the new `<wt>` with the developer's `notes:` as the finding, then green again.
+  4. Dispatch a fresh build agent (the project's `agent=`) in the new `<wt>` with `SP_MODE=red` and the `notes:` as
+     the finding. It fixes the test in a new red commit and stops; then resume it for green as usual. In
+     `task-status.py`, list the old agent as `<old agentId>/red`, then the new one.
 
   That counts as a fix round.
 - **`status: blocked`:** give it what `notes:` says is missing, and re-dispatch the same phase. That counts as a fix
@@ -178,8 +185,11 @@ one message. It reviews in two stages:
 
 Every finding carries a confidence from 0 to 100, on the scale in SKILL.md Phase 4. Paste the reviewer's verdict line
 under the T (as in `review: spec pass · quality pass` or `review: spec gap: <what>`). Then:
-- A stage-1 gap, or a MUST-FIX at 80 or more: a fix round (section 10) for the phase it traces to (red for a missing
-  or wrong criterion test, otherwise the developer's), with the findings as the evidence. Review again after it,
+- A stage-1 gap, or a MUST-FIX at 80 or more: a fix round (section 10), with the findings as the evidence. A wrong criterion test goes through the
+  `test-wrong` procedure (section 4: a new attempt at the red commit), since red can't be re-proven on top of working
+  code. A missing test, or any other finding, is a green fix round (`SP_MODE=green`, the finding as the criterion); pass
+  `-` as its criterion list to `task-status.py` when the new test goes into a criterion file, and the re-review
+  confirms the new test fails without the change. Review again after it,
   scoped to the new commits.
 - SHOULD-FIX and NIT findings, and anything under 80, don't hold the merge. List them under the T: Phase 4 sees them.
 
@@ -240,9 +250,12 @@ A doc T gets no task review: the Phase 4 review covers it.
 
 ## 6. Evidence and ticks
 
-- Invoke `superpowers:verification-before-completion` before ticking. The evidence is the integration check output
-  and the T's criterion tests passing on the story branch.
-- Then tick the merged Ts. Log `wave <k> end <date -Iminutes>` on the `phases:` line once the wave's merged tasks are
+- Tick a merged T when the wave's integration check passes on the story branch (it runs the criterion tests) and you
+  have the T's own evidence in hand:
+  - an agent's T: its `ACCEPT` line, and for a code T its task review verdict;
+  - a doc T you did yourself: its `lead:` line and the docs-gate output (doc Ts get no task review);
+  - a T verified by hand after a false block (SKILL.md Phase 2): the logged evidence, in place of `ACCEPT`.
+- Log `wave <k> end <date -Iminutes>` on the `phases:` line once the wave's merged tasks are
   integrated.
 
 ## 7. Push and the draft PR
@@ -297,15 +310,16 @@ to it. For those:
 2. Start a new attempt from the current story HEAD, with a new base (section 4, "New base, old blocks").
 3. The reopened T takes one of the next wave's 3 slots.
 4. Run the phases its `role:` gets in the section 4 table, with the failure or finding as the new criterion. For a
-   `red=1` project that's red → green → refactor; if a failing test already shows the defect, run green only and name
-   that test. `red=0` projects and `doc` have no red.
+   `red=1` project that's red → green → refactor (one agent, two stops); if a failing test already shows the defect,
+   dispatch green only (section 3's "green only" markers) and name that test. `red=0` projects and `doc` have no red.
 
 A CI failure counts as a fix round for that T. A review finding doesn't.
 
 ## 10. Failure policy
 
-A **fix round** is a fresh dispatch of the failed phase: the same markers, plus the failure evidence (the result
-block's `notes:`, the hook's block output, the check output). A fresh agent gets a fresh block counter.
+A **fix round** is a fresh dispatch of the failed phase: the same markers (`SP_MODE` set to the failed phase), plus
+the failure evidence (the result block's `notes:`, the hook's block output, the check output). A fresh agent gets a
+fresh block counter. A fix round for red, once accepted, is resumed for green like any red project's build agent.
 
 For one task:
 1. **Two fix rounds.**

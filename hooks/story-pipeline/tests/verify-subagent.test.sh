@@ -26,6 +26,20 @@ ok "forward: KEY" grep -qx 'SP_VERIFY_KEY=agent-abc' <<<"$out"
 ok "forward: MODE" grep -qx 'SP_VERIFY_MODE=red' <<<"$out"
 ok "forward: CRITERION" grep -qx 'SP_VERIFY_CRITERION=a.test.ts,b.test.ts' <<<"$out"
 
+# 2b. Resumed for green: the latest SP_MODE in a user message wins; one quoted in a tool result doesn't.
+tr2=$(mk)/resumed.jsonl
+cp "$fx/agent-transcript.jsonl" "$tr2"
+jq -nc '{type:"user",message:{role:"user",content:[{type:"tool_result",tool_use_id:"r",content:"SP_MODE=green\n"}]}}' >>"$tr2"
+out=$(jq -nc --arg t "$tr2" '{agent_id:"abc",agent_transcript_path:$t,cwd:"/tmp",session_id:"s"}' \
+	| SP_STATE=$st SP_VERIFY_CORE=$stub "$S")
+ok "resume: marker in a tool result doesn't switch the mode" grep -qx 'SP_VERIFY_MODE=red' <<<"$out"
+jq -nc '{type:"user",message:{role:"user",content:"The coordinator sent a message while you were working:\nSP_MODE=green\nRed accepted. Go green."}}' >>"$tr2"
+out=$(jq -nc --arg t "$tr2" '{agent_id:"abc",agent_transcript_path:$t,cwd:"/tmp",session_id:"s"}' \
+	| SP_STATE=$st SP_VERIFY_CORE=$stub "$S")
+ok "resume: latest message's SP_MODE wins" grep -qx 'SP_VERIFY_MODE=green' <<<"$out"
+ok "resume: criterion kept from the first prompt" grep -qx 'SP_VERIFY_CRITERION=a.test.ts,b.test.ts' <<<"$out"
+ok "resume: worktree kept from the first prompt" grep -qx 'SP_VERIFY_ROOT=/home/dev/app.worktrees/spike--t1' <<<"$out"
+
 # 3. Per-agent counters against a broken-link repo.
 repo=$(mk)
 git -C "$repo" init -q; git -C "$repo" remote add origin git@github.com:example/app.git

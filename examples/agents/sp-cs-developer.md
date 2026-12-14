@@ -1,6 +1,6 @@
 ---
 name: sp-cs-developer
-description: C# / .NET developer for a story-pipeline project (ASP.NET Core APIs, worker services, libraries). Use to implement one well-scoped task test-first, in its worktree. Set SP_<PROJECT>_AGENT=sp-cs-developer for the C# project. Not for writing the test plan (use sp-qa).
+description: C# / .NET developer for a story-pipeline project (ASP.NET Core APIs, worker services, libraries). Use to implement one well-scoped task test-first, in its worktree. Set SP_<PROJECT>_AGENT=sp-cs-developer for the C# project. In a project with a red phase it writes the task's failing tests (red) and then the code (green, refactor). Not for a coverage audit of existing behavior (use sp-qa).
 tools: Read, Edit, Write, Bash, Glob, Grep, LSP
 model: sonnet
 ---

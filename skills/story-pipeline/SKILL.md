@@ -82,16 +82,17 @@ Everything else is a ruling, logged in `PLAN.draft.md`.
 ## Lead turn economy
 
 Your turns are the pipeline's main cost: each one re-reads your whole context, which reaches several hundred
-thousand tokens. Spend turns on judgment, not bookkeeping.
+thousand tokens. In measured runs the lead was about 60% of all spend and made 10 to 13 tool calls per agent it
+dispatched; most were bookkeeping. Spend turns on judgment.
 - **Batch plan writes.** Update `PLAN.draft.md` once per event, with every pending change in one edit: the reconcile,
   the whole challenge step, the red-team fixes, each accepted phase (its block plus the tick or log line), each
   wave's integration. A ruling, a result block, a timestamp and a log line that come due together go in one write,
   not four.
 - **Don't re-read what you wrote.** Your edit is the current text. Read back only a section you haven't seen since
   it changed, and read that section (`sed -n`), not the whole file.
-- **One status message per wave.** Check every task worktree in the wave (`git -C <wt> log <the T's base:>..HEAD`,
-  `git -C <wt> status --porcelain`, and, once its agent has reported, its verdict via `await-verdict.sh <agentId> 0`)
-  in one message: one Bash call per check, all sent together, not spread over several turns.
+- **One status call per wave:** `python3 -I <sp home>/hooks/story-pipeline/task-status.py` with every task in the
+  wave ([waves.md](waves.md) §4). It applies the accept rules (status, commits, criterion tests, verdict) and prints
+  one line per task, so you don't run git and verdict checks by hand.
 - **Never end a turn waiting with nothing running.** Only an agent's report, a finished background command or the
   user starts your next turn. A notification for an agent whose report already arrived doesn't. When you wait on a
   verdict, a waiter must be running (`await-verdict.sh`, [waves.md](waves.md) §4); otherwise the pipeline stalls
@@ -99,14 +100,14 @@ thousand tokens. Spend turns on judgment, not bookkeeping.
 
 ## Superpowers usage
 
-- **Used:** `superpowers:test-driven-development` (as the handoff between roles: sp-qa red, developer green and
-  refactor), `superpowers:systematic-debugging` (the failure policy's fresh agent),
-  `superpowers:verification-before-completion` (you, before ticking a T and before G3),
-  `superpowers:receiving-code-review` (the finding verifier), `superpowers:dispatching-parallel-agents` (research,
-  challenge items, waves, the review trio).
+- **Used:** `superpowers:test-driven-development` (the build agent's two stops: red, then green and refactor),
+  `superpowers:systematic-debugging` (the failure policy's fresh agent), `superpowers:receiving-code-review` (the
+  finding verifier), `superpowers:dispatching-parallel-agents` (research, challenge items, waves, the review trio).
+- **Not used:** `superpowers:verification-before-completion`. The evidence for a tick or a merge is already
+  deterministic (the hook's verdict, `task-status.py`, the integration check, CI), and in measured runs the lead
+  invoked it once in 12 sessions.
 - **Not installed?** If a skill named here isn't available, apply its rule inline (test first and watch it fail;
-  find the root cause before fixing; show the evidence before claiming done; verify each review finding before acting
-  on it) and say so once at G1.
+  find the root cause before fixing; verify each review finding before acting on it) and say so once at G1.
 - **Borrowed, not invoked:** `superpowers:brainstorming` and `superpowers:writing-plans`. Their hard gates ask the
   user, and their default files go into the repo. Their substance is inlined instead: the open-item checklist in
   [challenge.md](challenge.md) and the plan template below.
@@ -124,6 +125,20 @@ phase below names its own logging step.
 | `wave <k> start`, `wave <k> end` | waves.md sections 2 and 6 |
 | `review` | Phase 4's confirmed findings are fixed (or there were none) |
 | `G3` | the user approves the merge |
+
+## Time and waits
+
+You can't see a clock unless you look, and in measured runs the user had to ask what was still running, and whether
+a long command was the run the plan needed. So:
+- **Budget.** At G1, put a `Budget:` and a `Pace:` in the plan header: the wall-clock time the build should take (from
+  the plan's size: about 30 to 45 minutes a wave) and `fast` (the target date is close: take the cheapest path that
+  meets every criterion) or `thorough` (no date pressure: spend it on review depth). The user can change either at G1.
+- **Clock.** Every `task-status.py` call prints `now:`. Compare it with the plan's `phases:` line and the budget.
+- **Say so, without stopping.** Nothing wakes you at 15 minutes by itself, so when you start a wait you expect to
+  run longer (a long agent run, a full suite), also start `sleep 900` with `run_in_background`: its exit is your turn
+  to check. When a wait passes 15 minutes, or the build passes its budget, tell the user
+  in one or two lines: what's running, since when, what it's waiting on, and the new estimate. Before you start a long
+  command (a load run, a full suite), say how long it should take and why it's the run the plan needs.
 
 ## Phase 0: Intake (you)
 
@@ -262,15 +277,18 @@ The G1 approval is in the plan, so the resumed session doesn't ask again.
 
 - **Waves:** computed from `after:`, at most 3 tasks per wave. Each task gets its own task worktree, branched from the
   story branch, installed in parallel.
-- **Per code T in a `red=1` project, red → green → refactor across roles:** `sp-qa` writes the stubs and failing
-  criterion tests (red); then the project's `agent=` makes them pass and refactors, in one dispatch. A developer never
-  weakens a given test; it reports `status: test-wrong` instead, and red runs again with that finding.
+- **Per code T in a `red=1` project, one agent, two stops:** the project's `agent=` writes the stubs and failing
+  criterion tests and stops (red); the hook proves they fail for the right reason, you accept it, and you resume the
+  same agent with `SP_MODE=green` to make them pass and refactor. One agent keeps the task's context across both
+  phases: in measured runs, splitting red and green between two agents made 28% of build dispatches rework. The
+  criterion tests are fixed from the red commit on; a wrong one comes back as `status: test-wrong`, and red runs again
+  with that finding.
 - **Ts in a `red=0` project** (infra, or a stack without a red adapter) have no red phase: the project's agent keeps
   its own test-first loop (`phase: build`). **Doc Ts** have no red phase.
-- **Markers:** every build agent's prompt starts with the `SP_*` marker lines in waves.md. The SubagentStop hook
-  reads them and verifies that agent's stop deterministically: format, lint, the extra check, typecheck, related
-  tests, and in red mode, that the criterion tests fail for the right reason. Its verdict can land after the agent's
-  report: wait for it with `await-verdict.sh` (waves.md §4). A block is the agent's work to fix. Fix the work, never
+- **Markers:** every build agent's prompt starts with the `SP_*` marker lines in waves.md, and the green resume
+  starts with `SP_MODE=green`. The SubagentStop hook reads them and verifies each stop deterministically: format,
+  lint, the extra check, typecheck, related tests, and in red mode, that the criterion tests fail for the right
+  reason. Its verdict can land after the agent's report; `task-status.py` says when to wait for it (waves.md §4). A block is the agent's work to fix. Fix the work, never
   the gate. If the gate itself is wrong (a false block), don't edit or bypass it: log it with the evidence, verify
   that task by hand, and raise it at the next gate.
 - **Task review, two stages:** once a code T's last phase is accepted, `sp-reviewer` checks it against its own spec
@@ -283,8 +301,8 @@ The G1 approval is in the plan, so the resumed session doesn't ask again.
 - **Push** the story branch after each green wave and open or update the draft PR (pre-approved at G1). CI runs while
   the next wave builds. Red tests never reach the pushed branch.
 - **Evidence:** paste each agent's `sp-result` block under its T without rewriting (format in
-  [result-block.md](result-block.md)). Invoke `superpowers:verification-before-completion` before each tick. A doc
-  T you do yourself has no block and no hook check: run the docs gate yourself before ticking.
+  [result-block.md](result-block.md)). A T is ticked on its evidence ([waves.md](waves.md) §6): its `ACCEPT` line (or a logged hand verification), its
+  task review for a code T, and the wave's integration check. A doc T you do yourself has no block and no hook check: run the docs gate yourself before ticking.
 - **Failures** don't stop the pipeline: 2 fix rounds, a fresh debugging agent, one re-plan through the challenge
   step, then drop the task and its dependents and list them at G3.
 
@@ -312,8 +330,11 @@ The G1 approval is in the plan, so the resumed session doesn't ask again.
 ## Phase 4: Review
 
 1. **Review trio, in parallel:**
-   - `sp-reviewer` (Agent tool, in the background) with the story worktree path, base `origin/<base branch>`, and the
-     acceptance criteria. Don't give it your conclusions. Do give it the known traps in the changed paths: first run
+   - `sp-reviewer` in **story mode** (Agent tool, in the background) with the story worktree path, base
+     `origin/<base branch>`, the acceptance criteria and the plan's Review Focus. Don't give it your conclusions.
+     Story mode looks across tasks at what per-task checks missed in measured stories (failure paths of new code,
+     values crossing a trust or timing boundary) and probes whether the tests pin the Review Focus branches. In those
+     stories, every one that also had an outside review had at least one real bug the pipeline's own reviews missed. Do give it the known traps in the changed paths: first run
      `recall --kb <kb> --paths <changed files>` (unless `<knowledge dir>` is empty) and pass its hits as is.
    - `/code-review` via the Skill tool, effort first, with the story worktree as a path target:
      `/code-review medium <story worktree path>`. A path works from any cwd; a PR number or branch name resolves
@@ -373,7 +394,7 @@ The G1 approval is in the plan, so the resumed session doesn't ask again.
   3. Each re-run or repair push is one round. After 2 rounds with CI still failing, stop repairing, and present G3
      with the failure, the evidence and what you tried.
 - List any cut tasks: the evidence, and the criteria now unmet.
-- Invoke `superpowers:verification-before-completion`, then on green plus the user's OK, merge with the repo's merge
+- On green CI for the head you pushed, plus the user's OK, merge with the repo's merge
   method (squash unless `CLAUDE.md` says otherwise), pinned to the head you verified:
   `gh pr merge <n> --repo <gh repo> --squash --match-head-commit <full SHA of the verified HEAD>`. If the
   team doesn't self-merge, hand the PR to its reviewers instead and say so. Log `G3`.
@@ -398,10 +419,12 @@ The G1 approval is in the plan, so the resumed session doesn't ask again.
      `echo SP_STORY_BASE=$(git -C <story worktree> rev-parse HEAD)`.
   2. Read the plan's header, `## Gates` and `## Log` (step 4 says which other sections the build needs), the issue's
      new comments, and `git -C <story worktree> log origin/<base branch>..HEAD`.
-  3. Re-list the live task worktrees with `git -C <story worktree> worktree list`. For each one, match
-     `git -C <task worktree> log --format=%H <the T's base:>..HEAD` to the union of `commits:` (and `lead:` SHAs) over the
-     T's blocks after its current `base:` line, leaving out `(old)` ones. The last block whose commits are all present
-     is the phase that finished; any extra commits are from an agent that stopped before reporting.
+  3. Re-list the live task worktrees with `git -C <story worktree> worktree list`, and run `task-status.py` for them
+     with each T's `base:` and `agents:` lines (transcripts from the earlier session still count). `ACCEPT` and `FIX` say where each phase stands. Agents from the earlier session can't wake you or
+     be resumed: a `RUNNING` line, or a `FIX` naming commits no block reports, means the agent stopped before
+     reporting, so start a fix round for that phase. An `ACCEPT red` whose green never started gets a fresh build
+     agent with the "green only" markers ([waves.md](waves.md) §3), naming the criterion tests and the `red=` commit.
+     A doc T you did yourself has `lead:` SHAs instead: match those to `git log <the T's base:>..HEAD` by hand.
   4. **Right after the G1 handoff** (G1 ticked, no `wave 1 start` logged): for each G1 batch write still marked
      `pending`, check the issue for it first (it may have been posted; for a sub-issue, list the issue's
      sub-issues), post it if it's missing, and mark it done in the plan. Then start Phase 2. Read only the parts of the plan the build needs (header, Global Constraints,
@@ -412,7 +435,7 @@ The G1 approval is in the plan, so the resumed session doesn't ask again.
 
 | | code | doc/ask | mixed |
 |---|---|---|---|
-| Roles | proposer, challenger, QA, developer, reviewer | researcher, verifier, proposer, challenger, drafter, scribe, reviewer | all |
+| Roles | proposer, challenger, developer, reviewer | researcher, verifier, proposer, challenger, drafter, scribe, reviewer | all |
 | Deterministic gate | code gate, per build agent and at your stop | docs gate (links, the extra check, names in mirrored files) | both |
 | Judgment check | reviewer trio plus finding verifier | **verifier** for every claim; reviewer for consistency | both |
 | Where time goes | build waves | waits (W): the plan must survive days | — |
@@ -437,6 +460,7 @@ to its `CLAUDE.md`, not here.
 ```
 # <issue> <title>: plan (local, uncommitted)
 Type: code | doc/ask | mixed · Target: <date> · Branch: <name> · Worktree: <path> · PR: <n or none>
+Budget: <wall-clock hours for the build, set at G1> · Pace: fast | thorough
 
 ## Brief
 <what the story needs, in 3-6 bullets, with sources>
@@ -461,9 +485,9 @@ Type: code | doc/ask | mixed · Target: <date> · Branch: <name> · Worktree: <p
 - [ ] T1 (local|outward) <change> · AC: <...> · Verify: <...> · Rollback: <...>
   after: <T#, T# or -> · wave: <n> · role: <project name from RUN projects> | doc · issue: <#m, on a story with sub-issues>
   files: <repo-relative paths; mark new ones (new)>
-  interface: <new signatures and types QA stubs and tests target; or "changes <fn> in <file>">
+  interface: <new signatures and types the developer stubs and tests target; or "changes <fn> in <file>">
   tests: <repo-relative test paths that prove the AC, including existing tests this T changes>
-  base: <full sha, filled at wave start> · branch: <story-branch>--t1
+  base: <full sha, filled at wave start> · branch: <story-branch>--t1 · agents: [<old agentId>/red+]<agentId>[+<agentId>…], as dispatched
   <every sp-result block, pasted as returned; or `lead: <sha>` plus the docs-gate output for a doc T you did>
   <on a new base: mark every block above (old), then add new base: and branch: lines (…--t1-r2) here>
 - [ ] H1 <user action>

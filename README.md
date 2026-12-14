@@ -23,7 +23,8 @@ once per repository, declaring its projects, picking their checks and agents, an
   challenger who tries to break the answer. Converged questions become rulings; product, scope and owner questions
   become escalations inside G1. A cold-reading red-team checks the plan before you see it.
 - **Parallel TDD waves.** Independent tasks run in waves of up to 3, each in its own worktree. In a project with a red
-  phase, `sp-qa` writes failing tests first and the developer makes them pass without touching them.
+  phase, the developer agent writes failing tests and stops, the hook proves they fail, and the same agent then
+  makes them pass without touching them.
 - **The hooks are the verifier.** After every build agent stops, a hook runs that project's format, lint, typecheck
   and related tests, and in red mode checks that the new tests fail *for the right reason*. The lead's own stops get
   the same check on the story branch. A block is fixed in the work, never in the gate.
@@ -55,15 +56,15 @@ skills/story-pipeline/      the lead's procedure (installed)
 skills/recall/              finds prior knowledge for a topic, issue or set of paths (installed)
 skills/compound/            writes what a story learned to the knowledge base (installed)
 agents/                     core agents (installed)
-  sp-qa.md                  red phase: stubs + failing tests
-  sp-developer.md           default developer for every project: green + refactor, or build mode
+  sp-qa.md                  coverage audits and test gaps, outside the build waves
+  sp-developer.md           default developer for every project: red, then green + refactor, or build mode
   sp-reviewer.md            read-only independent review
 hooks/story-pipeline/       hooks and helpers (installed)
   config.example.sh         every repository setting, documented (copied to config.sh; config.local.sh overrides it)
   presets/                  typescript, csharp, python, go, aws-cdk, azure-bicep, terraform
   run.sh                    runs a configured check; routes files to their project
   verify.sh, verify-subagent.sh, session-start.sh, guard.sh, single-command.py    the hooks
-  heavy.sh, await-verdict.sh, redcheck.py, linkcheck.py         helpers
+  heavy.sh, await-verdict.sh, task-status.py, redcheck.py, linkcheck.py  helpers
   tests/                    bash tests for all of it
 examples/agents/            stack and cloud agents to copy in while tailoring (not installed)
   sp-ts-developer.md  sp-cs-developer.md  sp-infra-aws.md  sp-infra-azure.md
@@ -79,7 +80,7 @@ CONTRIBUTING.md             how to change the template
 - **Claude Code** 2.1.336 or later (an agent's report reaches the lead before its SubagentStop hook runs;
   `await-verdict.sh` handles that order, and the older one).
 - The **[superpowers](https://github.com/obra/superpowers) plugin**: the pipeline uses its test-driven-development,
-  systematic-debugging, verification-before-completion, receiving-code-review and dispatching-parallel-agents skills.
+  systematic-debugging, receiving-code-review and dispatching-parallel-agents skills.
 - **`gh`**, logged in (`gh auth login`) with access to the repo's issues and PRs, plus `git` 2.31+, `jq`, `python3`,
   `flock` and bash 4.4+.
 - **Linux or WSL** is what it has been run on. macOS needs `brew install bash flock coreutils` (GNU `date -d` and
