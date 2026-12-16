@@ -437,8 +437,10 @@ The G1 approval is in the plan, so the resumed session doesn't ask again.
 2. Tell the user that the sharpest lessons often come after release: when a staging or production run, a load test or
    an incident produces evidence, run `/compound` again with it, from a branch (relative `<knowledge dir>`, so the
    articles go in their own PR) or anywhere (absolute).
-3. Ask whether to delete the remote branch, the story worktree, and any kept task branches (unmerged attempts; they
-   keep their `--t<n>` or `--t<n>-r<k>` names). Task worktrees are already gone (waves.md cleanup).
+3. Ask whether to delete the story worktree and any kept task branches (unmerged attempts; they keep their `--t<n>`
+   or `--t<n>-r<k>` names). Task worktrees are already gone (waves.md cleanup). Add the remote story branch to the
+   question only if it still exists: `git -C <story worktree> ls-remote --heads origin <story branch>` prints a line
+   for it. Repos that delete head branches on merge print nothing, and there's nothing to ask.
 
 ## Pause and resume
 
