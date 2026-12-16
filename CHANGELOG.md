@@ -8,6 +8,11 @@ Steps to do by hand are marked **Manual:**. The usual ones:
   itself (a project install adds new hooks for you, but never removes old ones);
 - a new setting in `config.example.sh` that your `config.sh` should get.
 
+## 0.3.1
+
+- **Close asks about the remote story branch only if it still exists** (`git ls-remote --heads origin <branch>`).
+  Repos that delete head branches on merge no longer get a question about a branch that's already gone.
+
 ## 0.3.0
 
 Changes from measuring the first full 0.2.0 run (the lead was still about half of all spend, at about 200K tokens of
