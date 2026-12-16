@@ -134,7 +134,7 @@ ok "plan: red block as returned" grep -q "^  $r2 subject$" <<<"$t1"
 ok "plan: ACCEPT line with time" grep -Eq "^  T1 ACCEPT green commits=3 verdict=passed red=$r2 \([0-9]{2}:[0-9]{2}\)$" <<<"$t1"
 ok "plan: note after the blocks" grep -q '^  review: spec pass$' <<<"$t1"
 ok "plan: T2 untouched" grep -q '^- \[ \] T2 (local) other$' "$pl"
-ok "plan: phase appended" grep -Eq '^phases: intake 2026-12-15T13:00-05:00 · wave 1 end [0-9T:-]+$' "$pl"
+ok "plan: phase appended" grep -Eq '^phases: intake 2026-12-15T13:00-05:00 · wave 1 end [0-9T:+-]+$' "$pl"
 ok "plan: log line last" grep -Eq '^[0-9-]{10} [0-9:]{5}: T1 merged$' <<<"$(tail -n 2 "$pl")"
 run --plan "$pl" "T1=$wt2,$b2,e1" >/dev/null
 eq "plan: rerun adds no duplicate blocks" 2 "$(grep -c '^  ```sp-result$' "$pl")"
