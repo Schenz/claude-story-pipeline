@@ -31,7 +31,8 @@ team owns. Those always escalate, whatever the agents find.
 
 - At most **4 items at once**. Dispatch their proposers in one message.
 - Each item runs **at most 2 rounds**:
-  - **Round 1:** a `general-purpose` proposer, then a fresh `general-purpose` challenger.
+  - **Round 1:** a `general-purpose` proposer (`model: "sonnet"`), then a fresh `general-purpose` challenger
+    (`model: "opus"`). The challenger is the check, so it gets the stronger model.
   - **Round 2** (only if the challenger countered): SendMessage the counter to the proposer, which revises or rebuts
     with new evidence. Then SendMessage the revision to the same challenger, which concedes or counters.
 - Agents here are read-only and carry no `SP_WORKTREE` marker (an `SP_HOME` line alone is fine), so the SubagentStop hook never verifies them. That's
@@ -111,7 +112,7 @@ the evidence is still empty, it becomes an Escalation before G1, or follows "Not
 
 ## 4. Plan red-team
 
-After you draft the tasks, dispatch one fresh `general-purpose` agent. It reads the plan cold, like a builder who
+After you draft the tasks, dispatch one fresh `general-purpose` agent (`model: "opus"`). It reads the plan cold, like a builder who
 has nothing else. Then fix each defect it finds, or record a ruling for why it isn't one. Do this once, before G1.
 
 ```

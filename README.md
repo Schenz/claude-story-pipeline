@@ -157,6 +157,13 @@ than 5 minutes: a build agent works in an unbroken tool loop, so its cache rarel
 everything. Needs Claude Code 2.1.242+ (below the 2.1.336 this template already requires). Details:
 [prompt caching in Claude Code](https://code.claude.com/docs/en/prompt-caching.md).
 
+### Recommended: the build lead on Sonnet
+
+At the G1 hand-off the lead asks you to type `/clear`, then `/model sonnet`, then `resume <N>`. The build is mostly
+dispatching and checking deterministic results, and a Sonnet turn costs about half an Opus one. The roles that find
+defects or check facts (verifier, challengers, red-team, security review, `/code-review`) stay on Opus because each
+dispatch names its model. Skip the switch and the pipeline still works, at the higher price.
+
 ## Tailoring guides
 
 | Guide | Covers |

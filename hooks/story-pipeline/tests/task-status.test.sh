@@ -122,4 +122,54 @@ echo impl >"$wt2/a.ts"; git -C "$wt2" commit -qam green; g2=$(git -C "$wt2" rev-
 agent e1; handback e1 2026-12-14T09:00:00.000Z "$(block done red "$r2 $r1" 'a.test.ts criterion')"
 handback e1 2026-12-14T09:30:00.000Z "$(block done green "$g2")"; verdict e1 passed 2026-12-14T09:31:00Z
 ok "red commits listed newest first: no false freeze FIX, red= newest" grep -q "^T1 ACCEPT green commits=3 verdict=passed red=$r2$" <<<"$(run "T1=$wt2,$b2,e1")"
+# 14. --plan: blocks and the status line go under the T, once; notes, ticks, phases and log in the same write.
+pl=$(mk)/PLAN.draft.md
+printf '# plan\n\n## Tasks\n- [ ] T1 (local) thing\n  base: %s · agents: e1\n- [ ] T2 (local) other\n\n## Log\nphases: intake 2026-12-15T13:00-05:00\n2026-12-15: started\n' "$b2" >"$pl"
+out=$(run --plan "$pl" --note 'T1=review: spec pass' --tick T1 --phase 'wave 1 end' --log 'T1 merged' "T1=$wt2,$b2,e1"); rc=$?
+eq "plan: exit" 0 $rc
+ok "plan: summary line" grep -q '^plan: +' <<<"$out"
+t1=$(sed -n '/^- \[x\] T1/,/^- \[ \] T2/p' "$pl")
+eq "plan: both blocks under T1" 2 "$(grep -c '^  ```sp-result$' <<<"$t1")"
+ok "plan: red block as returned" grep -q "^  $r2 subject$" <<<"$t1"
+ok "plan: ACCEPT line with time" grep -Eq "^  T1 ACCEPT green commits=3 verdict=passed red=$r2 \([0-9]{2}:[0-9]{2}\)$" <<<"$t1"
+ok "plan: note after the blocks" grep -q '^  review: spec pass$' <<<"$t1"
+ok "plan: T2 untouched" grep -q '^- \[ \] T2 (local) other$' "$pl"
+ok "plan: phase appended" grep -Eq '^phases: intake 2026-12-15T13:00-05:00 · wave 1 end [0-9T:+-]+$' "$pl"
+ok "plan: log line last" grep -Eq '^[0-9-]{10} [0-9:]{5}: T1 merged$' <<<"$(tail -n 2 "$pl")"
+run --plan "$pl" "T1=$wt2,$b2,e1" >/dev/null
+eq "plan: rerun adds no duplicate blocks" 2 "$(grep -c '^  ```sp-result$' "$pl")"
+eq "plan: rerun adds no duplicate ACCEPT" 1 "$(grep -c 'T1 ACCEPT' "$pl")"
+sed -i 's/^  ```sp-result$/  (old) ```sp-result/' "$pl"
+run --plan "$pl" "T1=$wt2,$b2,e1" >/dev/null
+eq "plan: an (old) mark still counts as held" 2 "$(grep -c 'sp-result' "$pl")"
+cp "$pl" "$pl.before"
+run --plan "$pl" --note 'T9=x' >/dev/null; eq "plan: unknown T exits 2" 2 $?
+ok "plan: unknown T writes nothing" cmp -s "$pl" "$pl.before"
+run --note 'T1=x' >/dev/null; eq "note without --plan: exit 2" 2 $?
+run --plan "$pl" --log 'only a log' >/dev/null; eq "plan with no specs: exit 0" 0 $?
+ok "plan with no specs: log written" grep -q ': only a log$' "$pl"
+# A RUNNING task still records the blocks it has, but no status line.
+agent e2; handback e2 2026-12-14T09:00:00.000Z "$(block done red "$r2 $r1" 'a.test.ts criterion')"; resume e2 'SP_MODE=green'
+printf -- '- [ ] T3 x\n' >>"$pl"
+run --plan "$pl" "T3=$wt2,$b2,e2" >/dev/null
+t3=$(sed -n '/^- \[ \] T3/,$p' "$pl")
+ok "running: red block recorded" grep -q '^  ```sp-result$' <<<"$t3"
+ok "running: no RUNNING line" bash -c '! grep -q RUNNING <<<"$1"' _ "$t3"
+
+# A hand-pasted block (same phase and first commit, trimmed notes) counts as held.
+printf -- '- [ ] T4 x\n  ```sp-result\n  status: done\n  task: T1\n  phase: red\n  commits: %s subject\n  notes: trimmed by hand\n  ```\n' "$r2" >>"$pl"
+run --plan "$pl" "T4=$wt2,$b2,e2" >/dev/null
+eq "hand paste: red block not added again" 1 "$(sed -n '/^- \[ \] T4/,$p' "$pl" | grep -c 'sp-result')"
+
+# --plan writes the spec's agents onto the T's last agents: line.
+printf -- '- [ ] T5 x\n  base: %s · branch: b--t5 · agents:\n' "$b2" >>"$pl"
+run --plan "$pl" "T5=$wt2,$b2,e1" >/dev/null
+ok "agents: line filled" grep -q "^  base: $b2 · branch: b--t5 · agents: e1$" "$pl"
+
+# --untick reopens a T; --tick works on H items.
+printf -- '- [ ] H1 user runs it\n' >>"$pl"
+run --plan "$pl" --untick T1 --tick H1 >/dev/null
+ok "untick: T1 open again" grep -q '^- \[ \] T1 (local) thing$' "$pl"
+ok "tick: H item" grep -q '^- \[x\] H1 user runs it$' "$pl"
+
 summary
