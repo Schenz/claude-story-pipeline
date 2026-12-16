@@ -8,6 +8,26 @@ Steps to do by hand are marked **Manual:**. The usual ones:
   itself (a project install adds new hooks for you, but never removes old ones);
 - a new setting in `config.example.sh` that your `config.sh` should get.
 
+## 0.3.0
+
+Changes from measuring the first full 0.2.0 run (the lead was still about half of all spend, at about 200K tokens of
+context per turn):
+- **Sonnet lead for the build.** At the G1 hand-off the lead now says "Type `/clear`, then `/model sonnet`, then
+  `resume <N>`." A resumed build session that isn't on Sonnet says so once and carries on.
+- **Models pinned per role.** Every `general-purpose` and `Explore` dispatch names its `model`, so it no longer
+  follows the session's: researchers, proposers and doc agents on `sonnet`; the verifier, challengers, plan red-team,
+  security review, finding verifier and fresh debugging agent on `opus`. Role agents keep their frontmatter model.
+- **`/code-review` stays on Opus** by running through a small `opus` runner agent, since the skill forks on the
+  caller's model.
+- **`task-status.py` writes the plan.** `--plan <PLAN.draft.md>` pastes each result block under its T as returned
+  (a block already there, even hand-pasted or marked `(old)`, isn't added twice), adds the `ACCEPT`/`FIX` line and
+  fills the T's `agents:` line. `--note`, `--tick`, `--untick`, `--phase` and `--log` write the rest in the same
+  call, so the lead's bookkeeping no longer costs turns of its own.
+- **Doc Ts go to a Sonnet doc agent** instead of the lead.
+
+Expected, not yet measured: about a third less per story than 0.2.0. Still to confirm on a real run: that the
+`/code-review` runner's fork runs on Opus (its subagent `.meta.json` shows the model).
+
 ## 0.2.0
 
 Changes from measuring 12 real pipeline runs against Anthropic's "unhobbling agent harnesses" guidance:

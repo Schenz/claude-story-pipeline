@@ -85,9 +85,16 @@ Your turns are the pipeline's main cost: each one re-reads your whole context, w
 thousand tokens. In measured runs the lead was about 60% of all spend and made 10 to 13 tool calls per agent it
 dispatched; most were bookkeeping. Spend turns on judgment.
 - **Batch plan writes.** Update `PLAN.draft.md` once per event, with every pending change in one edit: the reconcile,
-  the whole challenge step, the red-team fixes, each accepted phase (its block plus the tick or log line), each
-  wave's integration. A ruling, a result block, a timestamp and a log line that come due together go in one write,
-  not four.
+  the whole challenge step, the red-team fixes. A ruling, a timestamp and a log line that come due together go in one
+  write, not three.
+- **Build bookkeeping rides on `task-status.py --plan`.** In the build, that call pastes each result block under its
+  T as returned and adds the `ACCEPT` or `FIX` line, and its `--note`, `--tick`, `--phase` and `--log` flags write
+  the rest: review verdicts, merges, `lead:` lines, ticks, wave timestamps, log lines. Put them on the
+  `task-status.py` call you make anyway (the next status check), not a call of their own: after a merge, the next
+  check carries `--note 'T2=merged into story at <merge commit>'` (`git -C <story> rev-parse HEAD`). So recording costs no turn of its own (and stays one
+  command per call). A new attempt's `base:` and `branch:` lines are a `--note` too. Edit the plan by hand only for
+  what the flags don't write: rulings, `(old)` marks, G1 and G2 records, the PR number. In past runs a third of the
+  lead's build turns were hand-written plan edits, each re-reading the whole context.
 - **Don't re-read what you wrote.** Your edit is the current text. Read back only a section you haven't seen since
   it changed, and read that section (`sed -n`), not the whole file.
 - **One status call per wave:** `python3 -I <sp home>/hooks/story-pipeline/task-status.py` with every task in the
@@ -97,6 +104,27 @@ dispatched; most were bookkeeping. Spend turns on judgment.
   user starts your next turn. A notification for an agent whose report already arrived doesn't. When you wait on a
   verdict, a waiter must be running (`await-verdict.sh`, [waves.md](waves.md) §4); otherwise the pipeline stalls
   until the user types `resume`.
+
+## Models
+
+Every `general-purpose` and `Explore` call names its `model`, as in this table: those agents otherwise inherit
+yours, and the build session is meant to run on Sonnet. The role agents in the table's last row take theirs from
+their frontmatter.
+
+| Who | `model` |
+|---|---|
+| You (lead), intake through G1 | the session's (Opus) |
+| You (lead), the resumed build session | Sonnet, set by `/model sonnet` at the G1 hand-off |
+| Researcher, proposer, doc-T agent | `sonnet` |
+| Verifier, challenger, plan red-team, security review, finding verifier, fresh debugging agent, `/code-review` runner | `opus` |
+| Each project's developer agent (`agent=` in `projects`), `sp-qa`, `sp-reviewer` | leave `model` out: their frontmatter sets it |
+
+The lead is about half of all spend, at about 200K tokens of context per turn, and a Sonnet turn costs half an Opus
+turn. The `opus` roles are the ones that find defects or check another agent's facts; a Sonnet researcher beside an
+Opus verifier also makes the two independent in model, not just in prompt.
+
+If your system prompt names a model other than Sonnet in a resumed build session, tell the user once: "This build session runs
+on Opus; `/model sonnet` halves the lead's cost." Then carry on.
 
 ## Superpowers usage
 
@@ -195,9 +223,9 @@ Intake's GitHub writes (assign plus the "picked up by" comment) go in the G1 bat
 ## Phase 1: Research (parallel)
 
 Dispatch both in **one** message:
-- **Researcher**: `Explore` or `general-purpose`. Gets the questions and the paths. Returns facts with `file:line`,
+- **Researcher**: `Explore` or `general-purpose`, `model: "sonnet"`. Gets the questions and the paths. Returns facts with `file:line`,
   issue or PR numbers and dates.
-- **Verifier**: `general-purpose`. Gets the **same questions, not the researcher's answers, and not your account of
+- **Verifier**: `general-purpose`, `model: "opus"`. Gets the **same questions, not the researcher's answers, and not your account of
   the work**. Returns its own evidence.
 
 Then reconcile:
@@ -218,7 +246,7 @@ This replaces asking the user questions one by one.
    an issue or PR, or command output. Agreement without evidence doesn't count.
 3. Record each outcome in `## Rulings` as a `Ruling:` or an `Escalation:` line. Product, scope and owner items always
    escalate: they're the user's, at G1.
-4. Draft the tasks (G1 below), then one **plan red-team**: a fresh agent reads `PLAN.draft.md` cold and lists defects.
+4. Draft the tasks (G1 below), then one **plan red-team**: a fresh agent (`model: "opus"`) reads `PLAN.draft.md` cold and lists defects.
    Fix each, or record a ruling. Once.
 
 **Scope:** before G1 for every story type. After G1, only for factual items (a Phase 3 reply, a failure-policy
@@ -268,8 +296,9 @@ the user approves:
    write and `pending` after each; log `G1`. Anything the build needs from this session goes in the plan now.
 2. Check that nothing is still running: no background agents, and the story worktree's install has exited 0 (from its
    completion notice; if it hasn't finished, wait for it). Log `install: exit 0` in the plan.
-3. Tell the user, and stop: "Plan approved and saved. Type `/clear`, then `resume <N>`. The build starts from the
-   plan." Don't start the G1 batch or a wave in this session.
+3. Tell the user, and stop: "Plan approved and saved. Type `/clear`, then `/model sonnet`, then `resume <N>`. The
+   build starts from the plan, with the lead on Sonnet (see Models)." Don't start the G1 batch or a wave in this
+   session.
 
 The G1 approval is in the plan, so the resumed session doesn't ask again.
 
@@ -300,9 +329,9 @@ The G1 approval is in the plan, so the resumed session doesn't ask again.
   docs gate for any `.md` change.
 - **Push** the story branch after each green wave and open or update the draft PR (pre-approved at G1). CI runs while
   the next wave builds. Red tests never reach the pushed branch.
-- **Evidence:** paste each agent's `sp-result` block under its T without rewriting (format in
-  [result-block.md](result-block.md)). A T is ticked on its evidence ([waves.md](waves.md) §6): its `ACCEPT` line (or a logged hand verification), its
-  task review for a code T, and the wave's integration check. A doc T you do yourself has no block and no hook check: run the docs gate yourself before ticking.
+- **Evidence:** each agent's `sp-result` block goes under its T as returned (format in
+  [result-block.md](result-block.md)); `task-status.py --plan` writes it. A T is ticked on its evidence ([waves.md](waves.md) §6): its `ACCEPT` line (or a logged hand verification), its
+  task review for a code T, and the wave's integration check. Doc Ts go to a Sonnet doc agent ([waves.md](waves.md) §4), so they have blocks too.
 - **Failures** don't stop the pipeline: 2 fix rounds, a fresh debugging agent, one re-plan through the challenge
   step, then drop the task and its dependents and list them at G3.
 
@@ -336,16 +365,18 @@ The G1 approval is in the plan, so the resumed session doesn't ask again.
      values crossing a trust or timing boundary) and probes whether the tests pin the Review Focus branches. In those
      stories, every one that also had an outside review had at least one real bug the pipeline's own reviews missed. Do give it the known traps in the changed paths: first run
      `recall --kb <kb> --paths <changed files>` (unless `<knowledge dir>` is empty) and pass its hits as is.
-   - `/code-review` via the Skill tool, effort first, with the story worktree as a path target:
-     `/code-review medium <story worktree path>`. A path works from any cwd; a PR number or branch name resolves
-     against cwd, which in a user install isn't the repo.
-   - **Security review:** a `general-purpose` agent (Agent tool, in the background, no `SP_WORKTREE` marker, so the
+   - `/code-review` through a `general-purpose` runner (Agent tool, `model: "opus"`, in the background), since the
+     skill forks on the caller's model and you run on Sonnet. Its prompt: "Invoke the Skill tool with skill
+     `code-review` and args `medium <story worktree path>`, then return its findings verbatim." Use the worktree as
+     a path target: a path works from any cwd; a PR number or branch name resolves against cwd, which in a user
+     install isn't the repo.
+   - **Security review:** a `general-purpose` agent (Agent tool, `model: "opus"`, in the background, no `SP_WORKTREE` marker, so the
      hook skips it). Give it the story worktree path and the base as a full SHA
      (`git -C <story worktree> merge-base origin/<base branch> HEAD`), and have it read the change with
      `git -C <story worktree> diff <base>..HEAD`. Ask for security findings only, as MUST-FIX / SHOULD-FIX with
      `file:line`. Not `/security-review`: it reviews the session cwd's branch, which isn't the story, and it may
      prompt.
-2. **Finding verifier:** a fresh `general-purpose` agent gets every finding, the story worktree and the criteria, and
+2. **Finding verifier:** a fresh `general-purpose` agent (`model: "opus"`) gets every finding, the story worktree and the criteria, and
    applies `superpowers:receiving-code-review`. For each finding it returns confirmed or rejected, the evidence
    (`file:line`, command output), and a **confidence** from 0 to 100 that the finding is real and worth fixing in this
    story:
@@ -424,7 +455,7 @@ The G1 approval is in the plan, so the resumed session doesn't ask again.
      be resumed: a `RUNNING` line, or a `FIX` naming commits no block reports, means the agent stopped before
      reporting, so start a fix round for that phase. An `ACCEPT red` whose green never started gets a fresh build
      agent with the "green only" markers ([waves.md](waves.md) §3), naming the criterion tests and the `red=` commit.
-     A doc T you did yourself has `lead:` SHAs instead: match those to `git log <the T's base:>..HEAD` by hand.
+     A doc T done by hand in an earlier run has `lead:` SHAs instead: match those to `git log <the T's base:>..HEAD` by hand.
   4. **Right after the G1 handoff** (G1 ticked, no `wave 1 start` logged): for each G1 batch write still marked
      `pending`, check the issue for it first (it may have been posted; for a sub-issue, list the issue's
      sub-issues), post it if it's missing, and mark it done in the plan. Then start Phase 2. Read only the parts of the plan the build needs (header, Global Constraints,
@@ -435,7 +466,7 @@ The G1 approval is in the plan, so the resumed session doesn't ask again.
 
 | | code | doc/ask | mixed |
 |---|---|---|---|
-| Roles | proposer, challenger, developer, reviewer | researcher, verifier, proposer, challenger, drafter, scribe, reviewer | all |
+| Roles | proposer, challenger, developer, doc agent, reviewer | researcher, verifier, proposer, challenger, drafter, scribe, reviewer | all |
 | Deterministic gate | code gate, per build agent and at your stop | docs gate (links, the extra check, names in mirrored files) | both |
 | Judgment check | reviewer trio plus finding verifier | **verifier** for every claim; reviewer for consistency | both |
 | Where time goes | build waves | waits (W): the plan must survive days | — |

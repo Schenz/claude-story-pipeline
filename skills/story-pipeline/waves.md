@@ -32,10 +32,13 @@ T starts only after every task in its `after:` is merged into the story branch.
 
 ## 2. Start a wave
 
-1. Log `wave <k> start <date -Iminutes>` on the `phases:` line in `## Log`.
+1. Log `wave <k> start <date -Iminutes>` on the `phases:` line in `## Log` (`task-status.py --plan <plan> --phase
+   'wave <k> start'`, in the same call as step 3's lines).
 2. Check that `git -C <story> status --porcelain` shows nothing but the `*.draft.md` files.
 3. Record the base: `git -C <story> rev-parse HEAD`, the full 40-char SHA. Write it into each of the wave's Ts as
-   `base:`, with the attempt's `branch:`. Every phase of that attempt uses this same base, so each check covers the
+   `base:`, with the attempt's `branch:` and an empty `agents:`:
+   `--note 'T<n>=base: <sha> · branch: <the T's branch> · agents:'` (a note goes at the end of the T's entry,
+   which is where a new attempt's lines go too). Every phase of that attempt uses this same base, so each check covers the
    whole task diff.
 4. Create one task worktree per T, from that base:
    `git -C <story> worktree add -b <the T's branch> <wt> <base>`
@@ -91,7 +94,7 @@ relevant rulings.
 |---|---|
 | a project with `red=1` | one dispatch of the project's `agent=`, two stops. **Red:** the first prompt (`SP_MODE=red`); it stubs the new symbols in `interface:`, writes the failing tests, commits and hands back. **Green and refactor:** once red is accepted, SendMessage the same agent (its agentId) a message whose first line is `SP_MODE=green`, with "red accepted at `<red sha>`"; it commits after green and again after refactor, and hands back again |
 | a project with `red=0` | one dispatch of the project's `agent=` in build mode: its own test-first loop, no red (infra, where a stub in a stack breaks every synth test, or a stack with no red adapter yet) |
-| `doc` | a `general-purpose` agent with the doc conventions, asked for the `sp-result` block with `phase: build`: name `<sp home>/skills/story-pipeline/result-block.md` as its format and paste that file's template inline in the dispatch (unlike the role agents, it has no copy); or you. No red |
+| `doc` | a `general-purpose` agent, `model: "sonnet"`, with the doc conventions, asked for the `sp-result` block with `phase: build`: name `<sp home>/skills/story-pipeline/result-block.md` as its format and paste that file's template inline in the dispatch (unlike the role agents, it has no copy). No red. Don't write a doc T yourself: each of your turns re-reads your whole context, so a doc T done by hand costs several times what the doc agent's whole run does |
 
 A project's `agent=` must be an agent Claude Code loaded for this session: `<agent>.md` in `~/.claude/agents/`, or in
 the repo's `.claude/agents/` in a project install (a user install starts outside the repo, so the repo's agents
@@ -100,10 +103,13 @@ are not loaded). If it isn't, stop at G1 and say so: the plan can't be built.
 - **Parallel:** dispatch the wave's reds, builds and doc Ts in **one** message (several Agent calls). Then each task
   advances on its own: when a red is accepted, resume that agent for green. Resumes that become ready together go in
   one message.
-- **Record each agentId** on its T's `agents:` line (in the plan write that comes due next), so a resumed session
-  can run `task-status.py` too. A new attempt starts a new `agents:` line beside its new `branch:`; after a `test-wrong`, that line starts with
+- **Record each agentId** on its T's `agents:` line, so a resumed session can run `task-status.py` too.
+  `task-status.py --plan` writes the spec's agent list onto the T's last `agents:` line. Right after a wave's
+  dispatch, run it once with every new T's spec: it reports them `RUNNING` and records their agents, so a session
+  that dies mid-wave doesn't lose them. A new attempt starts a new `agents:` line beside its new `branch:`; after a `test-wrong`, that line starts with
   `<old agentId>/red+`, since the old red commit stays in range.
-- **Paste every block** the task returns under its T, accepted or not, as returned. Don't rewrite or trim it.
+- **Every block** the task returns goes under its T, accepted or not, as returned: `task-status.py --plan` pastes
+  each one it hasn't seen. Don't rewrite or trim a block, and don't paste one by hand.
 - **New base, old blocks.** When a T gets a new `base:` (a conflict re-run, a re-plan, a reopen), add the new
   `base:` and `branch:` lines below its blocks, and mark every earlier block `(old)`. Only blocks after the current
   `base:` line count.
@@ -111,7 +117,7 @@ are not loaded). If it isn't, stop at G1 and say so: the plan can't be built.
   the wave that has news:
 
   ```bash
-  python3 -I <sp home>/hooks/story-pipeline/task-status.py T<n>=<wt>,<base>,<agentId>[+<agentId>...][,<criterion test>;<criterion test>] ...
+  python3 -I <sp home>/hooks/story-pipeline/task-status.py --plan <story>/PLAN.draft.md T<n>=<wt>,<base>,<agentId>[+<agentId>...][,<criterion test>;<criterion test>] ...
   ```
 
   `<agentId>`s are the agents of the T's current attempt, oldest first (fix-round agents follow with `+`). After a
@@ -121,7 +127,8 @@ are not loaded). If it isn't, stop at G1 and say so: the plan can't be built.
   script prints; `<base>` with no red block). The criterion list defaults to the tests the red block tags
   `criterion`; `-` turns the freeze check off (a review fix round, section 4's task review);
   and the hook's verdict for that stop is `passed`. Act on each line:
-  - `ACCEPT`: paste the block, and resume for green (naming its `red=` commit) or send to task review.
+  - `ACCEPT`: the block and the line are in the plan. Resume for green (naming its `red=` commit) or send to task
+    review.
   - `RUNNING`: the agent hasn't reported; its report wakes you. In a resumed session it never will (SKILL.md,
     Pause and resume, step 3).
   - `WAIT`: the report arrived before the hook's verdict (the hook runs after the hand-back, and the later "agent
@@ -149,7 +156,7 @@ are not loaded). If it isn't, stop at G1 and say so: the plan can't be built.
     else (commits that don't match, a changed criterion test, a `blocked` or `gave-up` verdict) is a fix round
     (section 10). A `blocked` verdict doesn't send the agent back by itself: it has already handed back.
 
-  A doc T you do yourself has no agent and no verdict (see below).
+  A doc T done by hand has no agent and no verdict (see below).
 - **`status: test-wrong`:** don't argue with the developer and don't edit the test yourself. Don't rewind the
   worktree either; start a new attempt at the red commit:
   1. `git -C <story> worktree add -b <story-branch>--t<n>-r<k> <worktrees root>/<story-slug>--t<n>-r<k> <red sha>`,
@@ -167,7 +174,8 @@ are not loaded). If it isn't, stop at G1 and say so: the plan can't be built.
   then start a new attempt from the updated story HEAD (a new `base:`, earlier blocks `(old)`, as in "New base, old
   blocks"), install it, and re-dispatch the phase. Don't merge or rebase into the old attempt: the acceptance union
   would never match its log again.
-- **A doc T you do yourself** has no result block and no SubagentStop verification. Commit it, run the docs gate
+- **A doc T done by hand** (only one whose plan entry already has a `lead:` line, from a run before doc agents) has
+  no result block and no SubagentStop verification. Commit it, run the docs gate
   (section 5) in `<wt>` with the T's base yourself. Then paste a `lead: <full commit sha>` line plus the gate output
   under the T, in place of a block. The `lead:` SHA counts in the union like a block's `commits:`.
 
@@ -183,8 +191,9 @@ one message. It reviews in two stages:
 2. **Quality**, only when stage 1 passes: correctness and edge cases, repo rules from `CLAUDE.md`, naming,
    duplication, tests that check behavior rather than implementation.
 
-Every finding carries a confidence from 0 to 100, on the scale in SKILL.md Phase 4. Paste the reviewer's verdict line
-under the T (as in `review: spec pass · quality pass` or `review: spec gap: <what>`). Then:
+Every finding carries a confidence from 0 to 100, on the scale in SKILL.md Phase 4. Put the reviewer's verdict line
+under the T with `--note` (as in `--note 'T2=review: spec pass · quality pass'` or `review: spec gap: <what>`), on
+the call that acts on it. Then:
 - A stage-1 gap, or a MUST-FIX at 80 or more: a fix round (section 10), with the findings as the evidence. A wrong criterion test goes through the
   `test-wrong` procedure (section 4: a new attempt at the red commit), since red can't be re-proven on top of working
   code. A missing test, or any other finding, is a green fix round (`SP_MODE=green`, the finding as the criterion); pass
@@ -253,10 +262,11 @@ A doc T gets no task review: the Phase 4 review covers it.
 - Tick a merged T when the wave's integration check passes on the story branch (it runs the criterion tests) and you
   have the T's own evidence in hand:
   - an agent's T: its `ACCEPT` line, and for a code T its task review verdict;
-  - a doc T you did yourself: its `lead:` line and the docs-gate output (doc Ts get no task review);
+  - a doc T done by hand: its `lead:` line and the docs-gate output (doc Ts get no task review);
   - a T verified by hand after a false block (SKILL.md Phase 2): the logged evidence, in place of `ACCEPT`.
 - Log `wave <k> end <date -Iminutes>` on the `phases:` line once the wave's merged tasks are
-  integrated.
+  integrated. Ticks and the timestamp are one call: `task-status.py --plan <plan> --tick T<n> ... --phase
+  'wave <k> end' --log '<integration result>'`.
 
 ## 7. Push and the draft PR
 
@@ -285,7 +295,7 @@ what make (a) and (b) safe.
 - `git -C <wt> status --porcelain` is empty;
 - `git -C <story> merge-base --is-ancestor $(git -C <wt> rev-parse HEAD) HEAD` exits 0, so its commits are merged;
 - its head SHA is in the plan: in the `commits:` of the last block after its current `base:` line, or, for a doc T
-  you did yourself, its `lead:` line.
+  done by hand, its `lead:` line.
 
 Then remove it:
 
@@ -306,7 +316,8 @@ Phase 5 asks about deleting kept branches.
 
 Some fixes are needed after a task was merged and cleaned up: a CI failure traced to it, or a review finding traced
 to it. For those:
-1. Untick the T.
+1. Untick the T (`task-status.py --plan <plan> --untick T<n>`, with the new attempt's `base:` and `branch:` as a
+   `--note`). The `(old)` marks on the earlier blocks are a hand edit.
 2. Start a new attempt from the current story HEAD, with a new base (section 4, "New base, old blocks").
 3. The reopened T takes one of the next wave's 3 slots.
 4. Run the phases its `role:` gets in the section 4 table, with the failure or finding as the new criterion. For a
@@ -323,7 +334,7 @@ fresh block counter. A fix round for red, once accepted, is resumed for green li
 
 For one task:
 1. **Two fix rounds.**
-2. **A fresh debugging agent:** a `general-purpose` agent with the same markers. Its prompt says: "Use
+2. **A fresh debugging agent:** a `general-purpose` agent, `model: "opus"`, with the same markers. Its prompt says: "Use
    superpowers:systematic-debugging. Follow the role rules in `<path to the role agent's file>`." It gets all the
    evidence so far.
 3. **One re-plan** through the challenge step ([challenge.md](challenge.md)): a proposer and a challenger, recorded as
